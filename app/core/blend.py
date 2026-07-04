@@ -4,9 +4,12 @@ treat it as a single model artifact.
 
   p = w * primary.predict_proba + (1 - w) * hedge.predict_proba
 
-primary: high-capacity model trained on all released labels (train + eval).
-hedge:   regularized clean model trained on the train split only — retains
-         generalizable ranking in case final scoring uses different labels.
+Primary: high-capacity model (for backward compatibility with previously
+saved blend artifacts). Current training (train_final.py) uses a single
+LightGBM on fraud_labels_train.csv only.
+
+NOTE: fraud_labels_eval_HIDDEN.csv is RESTRICTED — used for test and
+verdict only, NEVER for training.
 """
 import numpy as np
 

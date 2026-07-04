@@ -2,61 +2,128 @@
 <html lang="en">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
 <title>FraudGuard — Live Scoring Console</title>
 <style>
   :root{
-    --bg:#0d1420; --panel:#141d2e; --line:#24304a;
+    --bg:#0d1420; --panel:#141d2e; --line:#24304a; --well:#0a101c;
     --ink:#e9eef8; --dim:#8b98b3; --mono:'SF Mono','Cascadia Mono',Consolas,monospace;
-    --allow:#3ecf8e; --otp:#f5b942; --block:#ef476f;
+    --allow:#3ecf8e; --otp:#f5b942; --block:#ef476f; --escalated:#c77dff;
   }
   *{box-sizing:border-box;margin:0}
-  body{background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,Segoe UI,sans-serif;min-height:100vh}
-  header{display:flex;align-items:baseline;gap:14px;padding:20px 28px;border-bottom:1px solid var(--line)}
-  header h1{font-size:18px;letter-spacing:.06em}
+  html{-webkit-text-size-adjust:100%}
+  body{background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,'Segoe UI',sans-serif;min-height:100vh}
+  header{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:14px 20px;border-bottom:1px solid var(--line)}
+  header h1{font-size:17px;letter-spacing:.06em}
   header h1 b{color:var(--otp)}
-  header span{color:var(--dim);font-family:var(--mono);font-size:12px}
-  main{display:grid;grid-template-columns:380px 1fr;gap:24px;padding:24px 28px;max-width:1200px;margin:0 auto}
-  @media(max-width:900px){main{grid-template-columns:1fr}}
-  .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:20px}
-  h2{font-size:12px;text-transform:uppercase;letter-spacing:.14em;color:var(--dim);margin-bottom:14px}
-  label{display:block;font-size:12px;color:var(--dim);margin:10px 0 4px}
-  input,select{width:100%;padding:9px 11px;background:#0a101c;border:1px solid var(--line);
+  header .sub{color:var(--dim);font-family:var(--mono);font-size:11px}
+  #health{display:flex;gap:6px;margin-left:auto;flex-wrap:wrap}
+  .chip{font-family:var(--mono);font-size:10px;padding:3px 9px;border-radius:99px;border:1px solid var(--line);color:var(--dim)}
+  .chip.ok{color:var(--allow);border-color:var(--allow)}
+  .chip.down{color:var(--block);border-color:var(--block)}
+  main{display:grid;grid-template-columns:minmax(300px,380px) 1fr;gap:20px;padding:20px;max-width:1240px;margin:0 auto}
+  @media(max-width:900px){
+    main{grid-template-columns:1fr;padding:12px;gap:12px}
+    header{padding:12px}
+    #health{margin-left:0;width:100%}
+  }
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:18px;min-width:0}
+  h2{font-size:11px;text-transform:uppercase;letter-spacing:.14em;color:var(--dim);margin-bottom:12px}
+  .row{display:flex;gap:10px;flex-wrap:wrap}
+  .row>*{flex:1;min-width:120px}
+  label{display:block;font-size:11px;color:var(--dim);margin:8px 0 3px}
+  input,select{width:100%;padding:9px 10px;background:var(--well);border:1px solid var(--line);
     border-radius:6px;color:var(--ink);font-family:var(--mono);font-size:13px}
   input:focus,select:focus{outline:2px solid var(--otp);outline-offset:1px}
-  button{margin-top:16px;width:100%;padding:11px;border:0;border-radius:6px;background:var(--otp);
-    color:#1a1206;font-weight:700;font-size:14px;cursor:pointer}
+  .cb-row{display:flex;align-items:center;gap:8px;margin:10px 0 0}
+  .cb-row input{width:auto;accent-color:var(--otp)}
+  button{margin-top:12px;width:100%;padding:11px;border:0;border-radius:6px;background:var(--otp);
+    color:#1a1206;font-weight:700;font-size:13px;cursor:pointer}
   button:hover{filter:brightness(1.1)}
-  .presets{display:flex;gap:8px;margin-top:12px}
+  button:disabled{opacity:.5;cursor:wait}
+  .presets{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:10px}
   .presets button{margin-top:0;background:transparent;border:1px solid var(--line);color:var(--dim);
-    font-weight:500;font-size:12px;padding:8px}
+    font-weight:500;font-size:11px;padding:7px 8px}
   .presets button:hover{color:var(--ink);border-color:var(--dim)}
+  #log{font-family:var(--mono);font-size:11px;color:var(--dim);white-space:pre-wrap;margin-top:10px;max-height:120px;overflow-y:auto}
   /* verdict */
-  .verdict{display:flex;align-items:center;gap:18px;margin-bottom:20px;min-height:74px}
-  .stamp{font-family:var(--mono);font-weight:700;font-size:26px;letter-spacing:.1em;padding:12px 22px;
-    border:3px solid;border-radius:8px;transform:rotate(-3deg)}
+  .verdict-top{display:flex;align-items:center;gap:16px;margin-bottom:16px;flex-wrap:wrap}
+  .stamp{font-family:var(--mono);font-weight:700;font-size:22px;letter-spacing:.1em;padding:10px 18px;
+    border:3px solid;border-radius:8px}
   .stamp.ALLOW{color:var(--allow);border-color:var(--allow)}
   .stamp.OTP_ONLY{color:var(--otp);border-color:var(--otp)}
   .stamp.BLOCK{color:var(--block);border-color:var(--block)}
-  .meta{font-family:var(--mono);font-size:13px;color:var(--dim)}
-  .meta b{color:var(--ink);font-size:18px}
-  /* agent bars */
-  .agent{margin-bottom:14px}
-  .agent .row{display:flex;justify-content:space-between;font-family:var(--mono);font-size:12px;margin-bottom:4px}
-  .agent .flag{color:var(--dim)}
-  .flag.HIGH{color:var(--otp)} .flag.CRITICAL{color:var(--block)}
-  .bar{height:8px;background:#0a101c;border-radius:4px;overflow:hidden}
-  .bar i{display:block;height:100%;border-radius:4px;background:var(--allow);transition:width .5s ease}
-  .bar i.mid{background:var(--otp)} .bar i.hot{background:var(--block)}
-  .reasons{font-family:var(--mono);font-size:11px;color:var(--dim);margin-top:3px;word-break:break-all}
-  #log{font-family:var(--mono);font-size:12px;color:var(--dim);white-space:pre-wrap;margin-top:8px}
+  .stamp.ESCALATED{color:var(--escalated);border-color:var(--escalated)}
+  .meta{font-family:var(--mono);font-size:12px;color:var(--dim);word-break:break-all}
+  .meta b{color:var(--ink);font-size:16px}
+  .probability-ring{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .probability-ring .bar-bg{flex:1;min-width:140px;max-width:300px;height:12px;background:var(--well);border-radius:6px;position:relative}
+  .probability-ring .bar-fill{height:100%;border-radius:6px;transition:width .5s ease}
+  .bar-tick{position:absolute;top:-3px;bottom:-3px;width:2px;background:var(--dim);opacity:.8}
+  .bar-tick.otp{background:var(--otp)} .bar-tick.block{background:var(--block)}
+  #thresholdLegend{font-family:var(--mono);font-size:10px;color:var(--dim);margin-top:5px}
+  #thresholdLegend b.otp{color:var(--otp)} #thresholdLegend b.block{color:var(--block)}
+  #decisionWhy{font-family:var(--mono);font-size:11px;color:var(--dim);margin-top:8px;line-height:1.5}
+  #sendOtpBtn{margin-top:10px;width:auto;padding:8px 14px;background:transparent;
+    border:1px solid var(--otp);color:var(--otp);font-weight:600;font-size:12px}
+  /* agents */
+  #agents{display:flex;flex-direction:column;gap:10px}
+  .agent{background:var(--well);border-radius:8px;padding:12px}
+  .agent-top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px}
+  .agent-name{font-family:var(--mono);font-size:13px;font-weight:600;text-transform:capitalize}
+  .agent-flag{font-family:var(--mono);font-size:11px;padding:2px 8px;border-radius:4px;white-space:nowrap}
+  .agent-flag.none{color:var(--dim)}
+  .agent-flag.low{color:var(--allow)}
+  .agent-flag.medium{color:var(--otp)}
+  .agent-flag.high,.agent-flag.critical{color:var(--block)}
+  .agent-bar-wrap{display:flex;align-items:center;gap:8px}
+  .agent-bar{flex:1;height:7px;background:#1a2438;border-radius:4px;overflow:hidden}
+  .agent-bar i{display:block;height:100%;border-radius:4px;transition:width .5s ease}
+  .agent-bar i.green{background:var(--allow)}
+  .agent-bar i.yellow{background:var(--otp)}
+  .agent-bar i.red{background:var(--block)}
+  .agent-score{font-family:var(--mono);font-size:12px;min-width:40px;text-align:right}
+  .agent-weight{font-family:var(--mono);font-size:11px;color:var(--dim);min-width:52px;text-align:right}
+  .agent-reasons{font-family:var(--mono);font-size:11px;color:var(--dim);margin-top:4px;word-break:break-word;line-height:1.4}
+  /* weights */
+  .weights-table{display:grid;grid-template-columns:repeat(auto-fill,minmax(90px,1fr));gap:6px;margin:4px 0 6px}
+  .weight-cell{background:var(--well);border-radius:6px;padding:8px;text-align:center}
+  .weight-cell .w-name{font-size:10px;text-transform:uppercase;color:var(--dim);letter-spacing:.06em}
+  .weight-cell .w-val{font-family:var(--mono);font-size:15px;font-weight:700;margin-top:2px}
+  /* OTP panel */
+  #otpPanel{border:1px dashed var(--otp);border-radius:8px;padding:14px;margin-top:16px}
+  #otpPanel .otp-note{font-family:var(--mono);font-size:11px;color:var(--dim);line-height:1.6}
+  #otpPanel .otp-note b{color:var(--otp)}
+  .otp-inputs{display:flex;gap:8px;margin-top:8px;flex-wrap:wrap}
+  .otp-inputs input{flex:1;min-width:130px;letter-spacing:.4em;text-align:center;font-size:16px}
+  .otp-inputs button{margin-top:0;flex:1;min-width:110px}
+  .otp-inputs button.ghost{background:transparent;border:1px solid var(--line);color:var(--dim);font-weight:500}
+  #otpResult{font-family:var(--mono);font-size:12px;margin-top:10px;padding:8px 10px;border-radius:6px;display:none}
+  #otpResult.ALLOWED{display:block;background:#12301f;color:var(--allow)}
+  #otpResult.PENDING{display:block;background:#332a10;color:var(--otp)}
+  #otpResult.BLOCKED{display:block;background:#3a1420;color:var(--block)}
+  #otpResult.ESCALATED{display:block;background:#2a1636;color:var(--escalated)}
+  /* history */
+  .hist-wrap{overflow-x:auto;margin-top:6px}
+  table{border-collapse:collapse;width:100%;font-family:var(--mono);font-size:11px;min-width:560px}
+  th{color:var(--dim);text-transform:uppercase;font-size:9px;letter-spacing:.1em;text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}
+  td{padding:6px 8px;border-bottom:1px solid #1a2438;color:var(--ink);white-space:nowrap}
+  td.d-ALLOW{color:var(--allow)} td.d-OTP_ONLY{color:var(--otp)} td.d-BLOCK{color:var(--block)}
   .hidden{display:none}
+  .loading{opacity:.5;pointer-events:none}
 </style>
 </head>
 <body>
 <header>
   <h1>FRAUD<b>GUARD</b> · Live Scoring Console</h1>
-  <span>5-agent pipeline · GIBL Hackathon 2026 Track B</span>
+  <span class="sub">5-agent pipeline · GIBL Hackathon 2026 Track B</span>
+  <div id="health">
+    <span class="chip" id="chip-api">api</span>
+    <span class="chip" id="chip-postgres">postgres</span>
+    <span class="chip" id="chip-redis">redis</span>
+    <span class="chip" id="chip-email">email</span>
+    <span class="chip" id="chip-sms">sms</span>
+  </div>
 </header>
 <main>
   <section class="panel">
@@ -64,24 +131,37 @@
       <h2>Analyst sign-in</h2>
       <label for="u">Username</label><input id="u" value="admin" autocomplete="username">
       <label for="p">Password</label><input id="p" type="password" value="ChangeMe123!" autocomplete="current-password">
-      <button onclick="login()">Sign in</button>
+      <button onclick="login()" id="loginBtn">Sign in</button>
     </div>
     <div id="txnBox" class="hidden">
       <h2>Score a transaction</h2>
       <label for="acc">Account ID</label><input id="acc" value="ACC-0048293">
       <label for="cp">Counterparty</label><input id="cp" value="MERCH-8812">
-      <label for="amt">Amount (NPR)</label><input id="amt" type="number" value="49900">
-      <label for="tt">Transaction type</label>
-      <select id="tt">
-        <option>ESEWA_P2P</option><option>KHALTI_QR</option><option>CARD_POS</option>
-        <option>ATM_WITHDRAWAL</option><option>SWIFT_OUTWARD</option><option>RTGS</option>
-      </select>
-      <label for="dev">Device ID (optional)</label><input id="dev" value="DEV-7F3A21">
-      <button onclick="score()">Score transaction</button>
+      <div class="row">
+        <div><label for="amt">Amount (NPR)</label><input id="amt" type="number" value="49900"></div>
+        <div><label for="tt">Type</label>
+          <select id="tt">
+            <option>ESEWA_P2P</option><option>KHALTI_QR</option><option>CARD_POS</option>
+            <option>ATM_WITHDRAWAL</option><option>SWIFT_OUTWARD</option><option>RTGS</option>
+            <option>MOBILE_TOPUP</option><option>UTILITY_BILL</option>
+          </select>
+        </div>
+      </div>
+      <label for="dev">Device ID</label><input id="dev" value="DEV-7F3A21">
+      <div class="row">
+        <div><label for="email">Email (OTP — primary)</label><input id="email" type="email" placeholder="you@example.com"></div>
+        <div><label for="phone">Phone (SMS — optional)</label><input id="phone" placeholder="98XXXXXXXX — trial: SMS goes to verified no."></div>
+      </div>
+      <div class="cb-row">
+        <input id="simswap" type="checkbox">
+        <label for="simswap" style="margin:0;font-size:12px;color:var(--block)">SIM swap suspected</label>
+      </div>
+      <button onclick="score()" id="scoreBtn">Score transaction</button>
       <div class="presets">
         <button onclick="preset('clean')">Clean payment</button>
-        <button onclick="preset('smurf')">Structuring</button>
-        <button onclick="preset('burst')">Burst ×4</button>
+        <button onclick="preset('smurf')">Smurfing (MERCH-8812)</button>
+        <button onclick="preset('burst')">Burst 4× rapid</button>
+        <button onclick="preset('sim-swap')">SIM swap</button>
       </div>
     </div>
     <div id="log"></div>
@@ -89,36 +169,101 @@
 
   <section class="panel">
     <h2>Verdict</h2>
-    <div class="verdict">
+    <div class="verdict-top">
       <div id="stamp" class="stamp hidden"></div>
-      <div class="meta" id="meta">Score a transaction to see the agent breakdown.</div>
+      <div id="meta" class="meta">Score a transaction to see the agent breakdown.</div>
     </div>
-    <h2>Agent breakdown</h2>
+    <div id="probabilityRow" class="probability-ring hidden">
+      <span style="font-family:var(--mono);font-size:12px;color:var(--dim)">Fraud probability</span>
+      <div class="bar-bg">
+        <div id="probBar" class="bar-fill" style="width:0%;background:var(--allow)"></div>
+        <i id="tickOtp" class="bar-tick otp" title="OTP threshold"></i>
+        <i id="tickBlock" class="bar-tick block" title="BLOCK threshold"></i>
+      </div>
+      <span id="probLabel" style="font-family:var(--mono);font-size:13px;font-weight:700">0%</span>
+    </div>
+    <div id="thresholdLegend" class="hidden"></div>
+    <div id="decisionWhy"></div>
+    <button id="sendOtpBtn" class="hidden" onclick="sendOtpDemo()">Send OTP anyway (demo the interlock)</button>
+
+    <div id="otpPanel" class="hidden">
+      <div class="otp-note" id="otpNote"></div>
+      <div class="otp-inputs">
+        <select id="otpChannel" class="hidden" style="flex:0 1 140px;min-width:120px">
+          <option value="email">Email code</option>
+          <option value="sms">SMS code</option>
+        </select>
+        <input id="otpCode" inputmode="numeric" maxlength="6" placeholder="······" autocomplete="one-time-code">
+        <button onclick="verifyOtp()" id="otpVerifyBtn">Verify code</button>
+        <button class="ghost" onclick="resendOtp()" id="otpResendBtn">Resend</button>
+      </div>
+      <div id="otpDelivery" class="otp-note" style="margin-top:8px"></div>
+      <div id="otpResult"></div>
+    </div>
+
+    <h2 style="margin-top:18px">Synthesis weights</h2>
+    <div id="weightsBox"><span style="font-size:12px;color:var(--dim)">Waiting for a score…</span></div>
+
+    <h2 style="margin-top:18px">Agent breakdown</h2>
     <div id="agents"></div>
+
+    <h2 style="margin-top:18px">Session history</h2>
+    <div class="hist-wrap">
+      <table>
+        <thead><tr><th>time</th><th>txn</th><th>type</th><th>amount</th><th>prob</th><th>decision</th><th>ms</th></tr></thead>
+        <tbody id="histBody"></tbody>
+      </table>
+    </div>
   </section>
 </main>
 <script>
-let TOKEN = null, seq = 0;
+let TOKEN = null, LAST_TXN = null;
 const $ = id => document.getElementById(id);
 const log = m => $('log').textContent = m;
 
-async function api(path, body){
-  const res = await fetch(path,{method:'POST',
+async function api(path, body, method){
+  const res = await fetch(path,{method:method||(body?'POST':'GET'),
     headers:{'Content-Type':'application/json', ...(TOKEN?{'Authorization':'Bearer '+TOKEN}:{})},
-    body:JSON.stringify(body)});
-  if(!res.ok) throw new Error((await res.json()).detail || res.status);
+    body:body?JSON.stringify(body):undefined});
+  if(!res.ok){
+    let detail; try{ detail = (await res.json()).detail }catch(_){}
+    throw new Error(detail || ('HTTP '+res.status));
+  }
   return res.json();
 }
 
+/* ---------- health chips ---------- */
+let HEALTH = {};
+async function health(){
+  try{
+    const h = await api('/health');
+    HEALTH = h;
+    for(const k of ['api','postgres','redis'])
+      $('chip-'+k).className = 'chip '+(h[k]==='ok'?'ok':'down');
+    for(const k of ['email','sms'])   // notification channels: ok / off
+      $('chip-'+k).className = 'chip '+(h[k]==='ok'?'ok':'');
+  }catch(_){
+    for(const k of ['api','postgres','redis']) $('chip-'+k).className='chip down';
+  }
+}
+health(); setInterval(health, 30000);
+
+/* ---------- auth ---------- */
 async function login(){
+  const btn = $('loginBtn'); btn.disabled = true; btn.textContent='Signing in…';
   try{
     const d = await api('/auth/login',{username:$('u').value,password:$('p').value});
     TOKEN = d.access_token;
     $('loginBox').classList.add('hidden'); $('txnBox').classList.remove('hidden');
     log('Signed in. Token expires in 60 min.');
+    // restore last-used contact details
+    $('email').value = localStorage.getItem('fg_email') || '';
+    $('phone').value = localStorage.getItem('fg_phone') || '';
   }catch(e){ log('Sign-in failed: '+e.message); }
+  finally{ btn.disabled = false; btn.textContent='Sign in'; }
 }
 
+/* ---------- scoring ---------- */
 function txnId(){
   const d = new Date(), pad = n=>String(n).padStart(2,'0');
   return `TXN-${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}-`+
@@ -126,46 +271,271 @@ function txnId(){
 }
 
 function buildTxn(){
+  localStorage.setItem('fg_email', $('email').value||'');
+  localStorage.setItem('fg_phone', $('phone').value||'');
   return {txn_id:txnId(), timestamp:new Date().toISOString().slice(0,19).replace('T',' '),
     account_id:$('acc').value, counterparty_id:$('cp').value,
     txn_type:$('tt').value, amount_npr:+$('amt').value, channel:'MOBILE_APP',
     device_id:$('dev').value||null, ip_address:'103.10.28.4',
-    latitude:27.7172, longitude:85.3240};
+    latitude:27.7172, longitude:85.3240,
+    phone:$('phone').value||null, email:$('email').value||null,
+    sim_swap_suspected:$('simswap').checked};
 }
 
 async function score(){
+  const btn = $('scoreBtn'); btn.disabled = true;
   try{
-    render(await api('/score', buildTxn()));
+    const txn = buildTxn();
+    const v = await api('/score', txn);
+    LAST_TXN = txn;
+    render(v, txn);
   }catch(e){ log('Error: '+e.message); }
+  finally{ btn.disabled = false; }
 }
 
 async function preset(kind){
+  $('simswap').checked = false;
   if(kind==='clean'){ $('cp').value='MERCH-5411'; $('amt').value=1500; $('tt').value='KHALTI_QR'; return score(); }
   if(kind==='smurf'){ $('cp').value='MERCH-8812'; $('amt').value=9800; $('tt').value='ESEWA_P2P'; return score(); }
-  // burst: 4 rapid txns from same account -> velocity agent lights up
+  if(kind==='sim-swap'){
+    $('cp').value='ACC-0000199'; $('amt').value=9999; $('tt').value='ESEWA_P2P';
+    $('simswap').checked = true;
+    return score();
+  }
+  // burst: 4 rapid transactions from the same account
   $('cp').value='ACC-0000199'; $('amt').value=9999; $('tt').value='ESEWA_P2P';
-  for(let i=0;i<4;i++){ const v = await api('/score', buildTxn()); render(v); await new Promise(r=>setTimeout(r,250)); }
+  for(let i=0;i<4;i++){
+    const txn = buildTxn();
+    const v = await api('/score', txn);
+    LAST_TXN = txn; render(v, txn);
+    await new Promise(r=>setTimeout(r,300));
+  }
 }
 
-function render(v){
+/* ---------- OTP interlock ---------- */
+let OTP_POLL = null;
+
+function showOtpPanel(v, txn){
+  const p = $('otpPanel'), r = $('otpResult');
+  r.className = ''; r.textContent = ''; $('otpCode').value = '';
+  $('otpDelivery').textContent = '';
+  const needsOtp = (v.decision==='OTP_ONLY' || v.decision==='BLOCK' || txn.sim_swap_suspected);
+  const canDemo = !needsOtp && txn.email && !txn.sim_swap_suspected;
+  $('sendOtpBtn').classList.toggle('hidden', !canDemo);
+  if(!needsOtp || !txn.email){ p.classList.add('hidden'); return; }
+  p.classList.remove('hidden');
+  const smsOn = txn.phone && HEALTH.sms==='ok';
+  const smsState = txn.phone ? (smsOn ? ' + a DIFFERENT code by SMS to your verified number' : ', SMS disabled') : '';
+  $('otpNote').innerHTML = txn.sim_swap_suspected
+    ? `<b>SIM swap suspected</b> — alert + email code sent to <b>${txn.email}</b>`+
+      (smsOn ? `, and a <b>canary code</b> by SMS to the suspect SIM: entering the SMS code proves the submitter holds the swapped SIM (attacker evidence). ` : `. `)+
+      `Either way the case <b>escalates to analyst review</b> — no code auto-releases a SIM-swap.`
+    : `OTP dispatched to <b>${txn.email}</b>${smsState}. Each channel has its own code — pick the channel you're verifying. <b>First time? Check your Spam folder.</b>`;
+  pollDelivery(txn.txn_id);
+}
+
+/* Poll /otp/status until dispatch settles, then show what delivered. */
+function pollDelivery(txnId, attempt=0){
+  clearTimeout(OTP_POLL);
+  if(attempt > 6) return;
+  OTP_POLL = setTimeout(async () => {
+    try{
+      if(!LAST_TXN || LAST_TXN.txn_id !== txnId) return;
+      const s = await api('/otp/status/'+txnId);
+      const el = $('otpDelivery');
+      if(s.dispatching){ el.innerHTML = '⏳ sending…'; return pollDelivery(txnId, attempt+1); }
+      if(!s.active){ el.innerHTML = '<span style="color:var(--block)">✘ delivery failed — challenge revoked (check docker compose logs api)</span>'; return; }
+      el.innerHTML = '✔ delivered via <b>'+s.channels_sent.join(' + ')+'</b> · expires in '+
+        Math.round(s.ttl_seconds/60)+' min';
+      $('otpChannel').classList.toggle('hidden', s.channels_sent.length < 2);
+    }catch(_){ /* transient */ pollDelivery(txnId, attempt+1); }
+  }, attempt===0 ? 800 : 1500);
+}
+
+/* "Send OTP anyway": demo the interlock even when the score said ALLOW. */
+async function sendOtpDemo(){
+  if(!LAST_TXN || !LAST_TXN.email) return;
+  const btn = $('sendOtpBtn'); btn.disabled = true; btn.textContent = 'Sending…';
+  try{
+    const d = await api('/otp/send', {txn_id:LAST_TXN.txn_id, email:LAST_TXN.email,
+                                      phone:LAST_TXN.phone||''});
+    if(d.queued){
+      $('sendOtpBtn').classList.add('hidden');
+      $('otpPanel').classList.remove('hidden');
+      $('otpResult').className=''; $('otpResult').textContent=''; $('otpCode').value='';
+      const smsState = (d.channels||[]).includes('sms') ? ' + SMS to your verified number' : '';
+      $('otpNote').innerHTML = `OTP dispatched to <b>${LAST_TXN.email}</b>${smsState}. `+
+        `Enter the 6-digit code to release the transaction. <b>First time? Check your Spam folder.</b>`;
+      pollDelivery(LAST_TXN.txn_id);
+    }else{
+      log('OTP not queued — check EMAIL_* settings in .env');
+    }
+  }catch(e){ log('OTP send error: '+e.message); }
+  finally{ btn.disabled = false; btn.textContent = 'Send OTP anyway (demo the interlock)'; }
+}
+
+async function verifyOtp(){
+  if(!LAST_TXN) return;
+  const btn = $('otpVerifyBtn'); btn.disabled = true;
+  const ch = $('otpChannel').classList.contains('hidden') ? 'email' : $('otpChannel').value;
+  try{
+    const d = await api('/otp/verify', {txn_id:LAST_TXN.txn_id, code:$('otpCode').value.trim(), channel:ch});
+    const r = $('otpResult');
+    r.className = d.final_decision;
+    const msgs = {
+      ALLOWED:  '✔ All channels verified — transaction RELEASED (codes burned, one-time use).',
+      PENDING:  d.verified ? ('✔ '+ch+' verified; still awaiting: '+(d.awaiting||[]).join(', ')+' (enter its own code)')
+                : d.reason==='CHANNEL_NOT_DISPATCHED'
+                ? ('✘ No '+ch+' challenge active — delivered channels: '+(d.channels_sent||[]).join(', '))
+                : ('✘ Wrong code for '+ch+' — '+(d.attempts_remaining??'?')+' attempt(s) remaining.'),
+      BLOCKED:  '✘ No active challenge (expired or already used). Resend to retry.',
+      ESCALATED: d.reason==='SIM_SWAP_CANARY_TRIPPED'
+                 ? '🚨 SMS CANARY TRIPPED — this code only existed on the swapped SIM. Submitter is holding the attacker\'s SIM; case escalated with evidence.'
+                 : d.reason==='SIM_SWAP_REVIEW'
+                 ? '⚠ Email code correct — identity partially proven, but SIM-swap cases always go to analyst review.'
+                 : '⚠ Too many attempts — ESCALATED to analyst (possible brute force).'
+    };
+    r.textContent = msgs[d.final_decision] || JSON.stringify(d);
+  }catch(e){ log('OTP verify error: '+e.message); }
+  finally{ btn.disabled = false; }
+}
+
+async function resendOtp(){
+  if(!LAST_TXN || !LAST_TXN.email) return;
+  const btn = $('otpResendBtn'); btn.disabled = true; btn.textContent='Sending…';
+  try{
+    const d = await api('/otp/send', {txn_id:LAST_TXN.txn_id, email:LAST_TXN.email,
+                                      phone:LAST_TXN.phone||'', sim_swap:LAST_TXN.sim_swap_suspected});
+    const r = $('otpResult');
+    if(d.channels && d.channels.length){
+      r.className = 'PENDING';
+      r.textContent = 'New OTP queued via '+d.channels.join(' + ')+' (TTL '+(d.ttl_seconds||300)+'s) — previous code invalidated.';
+      pollDelivery(LAST_TXN.txn_id);
+    }else{
+      r.className = 'BLOCKED';
+      r.textContent = 'No usable channel — check EMAIL_* settings in .env.';
+    }
+  }catch(e){ log('OTP resend error: '+e.message); }
+  finally{ btn.disabled = false; btn.textContent='Resend'; }
+}
+
+/* ---------- rendering ---------- */
+const DECISION_COLOR = {ALLOW:'var(--allow)', OTP_ONLY:'var(--otp)', BLOCK:'var(--block)'};
+const AGENT_ICON = name => ({'velocity':'⚡','geo':'🌍','device':'📱','graph':'🔗','behavior':'🧠'}[name]||'●');
+
+function render(v, txn){
   const s = $('stamp');
   s.textContent = v.decision.replace('_',' ');
   s.className = 'stamp '+v.decision;
-  $('meta').innerHTML = `<b>${(v.fraud_probability*100).toFixed(1)}%</b> fraud probability<br>`+
-    `${v.txn_id} · ${v.latency_ms} ms end-to-end`;
-  const box = $('agents'); box.innerHTML='';
-  for(const [name,a] of Object.entries(v.agent_scores)){
-    if(name==='synthesis') continue;
-    const cls = a.score>=0.6?'hot':a.score>=0.35?'mid':'';
-    box.insertAdjacentHTML('beforeend',
-      `<div class="agent"><div class="row"><span>${name}</span>`+
-      `<span class="flag ${a.flag}">${a.flag} · ${a.score.toFixed(2)} · ${a.inference_ms}ms</span></div>`+
-      `<div class="bar"><i class="${cls}" style="width:${Math.max(a.score*100,2)}%"></i></div>`+
-      `<div class="reasons">${(a.reasons||[]).join('  ')}</div></div>`);
+
+  $('meta').innerHTML = `<b>${(v.fraud_probability*100).toFixed(1)}%</b> fraud probability &middot; `+
+    `${v.txn_id} &middot; ${v.latency_ms} ms`;
+
+  $('probabilityRow').classList.remove('hidden');
+  const pct = Math.max(v.fraud_probability*100, 1);
+  const bar = $('probBar');
+  bar.style.width = pct+'%';
+  bar.style.background = DECISION_COLOR[v.decision] || 'var(--escalated)';
+  $('probLabel').textContent = pct.toFixed(0)+'%';
+
+  // threshold ticks + plain-language explanation of the decision
+  const tOtp = HEALTH.otp_threshold, tBlk = HEALTH.block_threshold;
+  if(tOtp && tBlk){
+    $('tickOtp').style.left = (tOtp*100)+'%';
+    $('tickBlock').style.left = (tBlk*100)+'%';
+    const lg = $('thresholdLegend'); lg.classList.remove('hidden');
+    lg.innerHTML = `ALLOW &lt; <b class="otp">${(tOtp*100).toFixed(1)}% OTP</b> `+
+                   `&lt; <b class="block">${(tBlk*100).toFixed(1)}% BLOCK</b>`;
+    const p100 = (v.fraud_probability*100).toFixed(1);
+    $('decisionWhy').textContent = txn.sim_swap_suspected
+      ? `SIM swap flag overrides the score — case escalated + alert email fired regardless of the ${p100}% score.`
+      : v.decision==='ALLOW'
+      ? `Score ${p100}% is below the ${(tOtp*100).toFixed(1)}% OTP threshold → allowed without challenge.`
+      : v.decision==='OTP_ONLY'
+      ? `Score ${p100}% crossed the ${(tOtp*100).toFixed(1)}% OTP threshold → customer must prove identity via OTP.`
+      : `Score ${p100}% crossed the ${(tBlk*100).toFixed(1)}% BLOCK threshold → transaction denied, OTP challenge emailed.`;
   }
-  const w = v.agent_scores.synthesis?.weights;
-  if(w) log('Synthesis weights for '+$('tt').value+': '+JSON.stringify(w));
+
+  // synthesis weights (dynamic per txn_type — bonus criterion)
+  const w = (v.agent_scores && v.agent_scores.synthesis && v.agent_scores.synthesis.weights) || {};
+  const wbox = $('weightsBox'); wbox.innerHTML = '';
+  const entries = Object.entries(w);
+  if(entries.length){
+    const wtable = document.createElement('div'); wtable.className = 'weights-table';
+    entries.forEach(([name,val]) => {
+      const cell = document.createElement('div'); cell.className = 'weight-cell';
+      cell.innerHTML = `<div class="w-name">${name}</div><div class="w-val">${(val*100).toFixed(0)}%</div>`;
+      wtable.appendChild(cell);
+    });
+    wbox.appendChild(wtable);
+  } else {
+    wbox.innerHTML = '<span style="font-size:12px;color:var(--dim)">Default weights applied.</span>';
+  }
+
+  // agent breakdown
+  const box = $('agents'); box.innerHTML='';
+  for(const name of ['velocity','geo','device','graph','behavior']){
+    const a = v.agent_scores[name];
+    if(!a) continue;
+    const apct = Math.max(a.score*100, 1);
+    const barColor = a.score>=0.6?'red':a.score>=0.35?'yellow':'green';
+    const flagLabel = a.flag||'none';
+    const weight = w[name] ? (w[name]*100).toFixed(0)+'%' : '—';
+    const div = document.createElement('div'); div.className = 'agent';
+    div.innerHTML =
+      `<div class="agent-top">
+        <span class="agent-name">${AGENT_ICON(name)} ${name}</span>
+        <span class="agent-flag ${flagLabel.toLowerCase()}">${flagLabel}</span>
+      </div>
+      <div class="agent-bar-wrap">
+        <div class="agent-bar"><i class="${barColor}" style="width:${apct}%"></i></div>
+        <span class="agent-score">${a.score.toFixed(3)}</span>
+        <span class="agent-weight">w: ${weight}</span>
+      </div>
+      <div class="agent-reasons">${(a.reasons||[]).join('  ')}</div>`;
+    box.appendChild(div);
+  }
+  const syn = v.agent_scores.synthesis;
+  if(syn){
+    const div = document.createElement('div'); div.className = 'agent';
+    div.style.borderTop = '1px solid var(--line)';
+    div.innerHTML =
+      `<div class="agent-top">
+        <span class="agent-name">⚖️ Synthesis</span>
+        <span class="agent-flag" style="color:var(--ink)">${syn.decision}</span>
+      </div>
+      <div class="agent-bar-wrap">
+        <div class="agent-bar"><i style="width:${pct}%;background:${DECISION_COLOR[v.decision]||'var(--escalated)'}"></i></div>
+        <span class="agent-score" style="font-size:14px;font-weight:700;color:var(--ink)">${(v.fraud_probability*100).toFixed(1)}%</span>
+      </div>`;
+    box.appendChild(div);
+  }
+
+  // history row (newest first, keep 25)
+  const tb = $('histBody');
+  const tr = document.createElement('tr');
+  tr.innerHTML = `<td>${new Date().toLocaleTimeString()}</td>`+
+    `<td>${v.txn_id.slice(-8)}</td><td>${txn.txn_type}</td>`+
+    `<td>${(+txn.amount_npr).toLocaleString()}</td>`+
+    `<td>${(v.fraud_probability*100).toFixed(1)}%</td>`+
+    `<td class="d-${v.decision}">${v.decision}</td><td>${v.latency_ms}</td>`;
+  tb.insertBefore(tr, tb.firstChild);
+  while(tb.children.length > 25) tb.removeChild(tb.lastChild);
+
+  showOtpPanel(v, txn);
+
+  if(txn.sim_swap_suspected) log('SIM swap — SMS suppressed, alert + OTP emailed, case ESCALATED');
+  else if(v.decision==='OTP_ONLY') log('OTP_ONLY — code emailed (primary channel); verify to release');
+  else if(v.decision==='BLOCK') log('BLOCK — transaction denied; OTP challenge emailed');
+  else log('ALLOW — transaction approved');
 }
+
+/* Enter key: login when logged out, score when logged in (unless typing OTP) */
+document.addEventListener('keydown', e => {
+  if(e.key!=='Enter') return;
+  if(!TOKEN) return login();
+  if(document.activeElement===$('otpCode')) return verifyOtp();
+});
 </script>
 </body>
 </html>

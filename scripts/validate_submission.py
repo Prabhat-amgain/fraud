@@ -4,6 +4,10 @@ model_verdicts_sample.json (if present), and optional seeded fraud ids.
   docker compose run --rm api python scripts/validate_submission.py \
       /data/submission_team.csv /data/fraud_labels_eval_HIDDEN.csv \
       [/data/seeded_ids.txt]
+
+NOTE: fraud_labels_eval_HIDDEN.csv is RESTRICTED to test and verdict
+generation ONLY — never used for training. This validation script uses
+it correctly as a test-set reference.
 """
 import json
 import os

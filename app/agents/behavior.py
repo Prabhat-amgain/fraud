@@ -14,10 +14,11 @@ from datetime import datetime, timedelta
 import joblib
 import numpy as np
 from app.agents.base import BaseAgent
+from app.config import settings
 from app.data.redis_client import get_redis
 from app.schemas.transaction import TransactionIn
 
-MODEL_PATH = os.environ.get("BEHAVIOR_MODEL", "/models/behavior.joblib")
+MODEL_PATH = settings.behavior_model
 THRESHOLDS = (9_999, 49_999, 99_999, 999_999)
 
 

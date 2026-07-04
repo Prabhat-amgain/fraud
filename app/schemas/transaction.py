@@ -27,6 +27,9 @@ class TransactionIn(BaseModel):
     is_international: bool = False
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
+    phone: str | None = None
+    email: str | None = None
+    sim_swap_suspected: bool = False
 
     @field_validator("txn_id")
     @classmethod

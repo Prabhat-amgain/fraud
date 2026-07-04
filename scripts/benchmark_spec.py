@@ -14,18 +14,25 @@ memorization possible, fresh labels every run unless seeded.
 
   docker compose run --rm api python scripts/benchmark_spec.py
 
+NOTE: fraud_labels_eval_HIDDEN.csv is RESTRICTED to test/verdict only and
+is NEVER used for training. This benchmark builds features independently
+for train and eval sets.
+
 Pass/fail gate: honest out-of-sample AUROC > 0.85.
 """
-import json
 import sys
 import numpy as np
+import pandas as pd
 from sklearn.metrics import roc_auc_score
 import lightgbm as lgb
 
+sys.path.insert(0, "scripts")
 sys.path.insert(0, ".")
+from features import build_features  # noqa: E402
 
 TARGET_RATE = 0.032          # documented adversarial eval fraud rate
 SEED = 42
+SHARD = 400_000
 
 # documented signal -> odds lift (DATA_DESCRIPTION_Track_B.md §4 and §5).
 # §8.3 proves real labels are feature-driven (organizer LightGBM = 0.983,
@@ -67,13 +74,34 @@ LIFTS = [
 NOISE_SHARE = 0.12
 
 
-def main(npz="/data/_final_matrix.npz", meta="/data/_final_matrix_meta.json"):
+def main(data_dir="/data"):
     rng = np.random.default_rng(SEED)
-    z = np.load(npz)
-    X, ev_mask = z["X"], z["ev_mask"]
-    feats = json.load(open(meta))["feats"]
-    fidx = {f: i for i, f in enumerate(feats)}
-    col = lambda f: X[:, fidx[f]] if f in fidx else np.zeros(len(X))
+
+    # Build features for train and eval sets independently.
+    # eval labels are RESTRICTED — never used for training.
+    train_ids = set(pd.read_csv(f"{data_dir}/fraud_labels_train.csv",
+                                usecols=["txn_id"])["txn_id"])
+    eval_ids = set(pd.read_csv(f"{data_dir}/fraud_labels_eval_HIDDEN.csv",
+                               usecols=["txn_id"])["txn_id"])
+    print(f"building features: {len(train_ids)} train + {len(eval_ids)} eval")
+
+    X_tr = []; X_ev = []; feats_list = []
+    for ids, out in [(train_ids, X_tr), (eval_ids, X_ev)]:
+        for si in range(0, len(ids), SHARD):
+            shard_ids = set(list(ids)[si:si + SHARD])
+            df, f, _ = build_features(data_dir, txn_ids=shard_ids)
+            if not feats_list:
+                feats_list = [c for c in f if not c.endswith("_fraud_rate")]
+            for col_name in feats_list:
+                if col_name not in df.columns:
+                    df[col_name] = 0.0
+            out.append(df[feats_list].to_numpy(dtype=np.float32))
+    X = np.vstack(X_tr + X_ev)
+    ev_mask = np.array([False] * sum(len(x) for x in X_tr) +
+                        [True] * sum(len(x) for x in X_ev))
+    feats = feats_list
+    col = lambda f: X[:, feats.index(f)] if f in feats else np.zeros(len(X))
+    del X_tr, X_ev
 
     odds = np.ones(len(X))
     print("documented signals applied:")
@@ -133,4 +161,4 @@ def main(npz="/data/_final_matrix.npz", meta="/data/_final_matrix_meta.json"):
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:3]) if len(sys.argv) > 1 else main()
+    main(sys.argv[1] if len(sys.argv) > 1 else "/data")

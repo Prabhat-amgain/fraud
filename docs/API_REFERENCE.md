@@ -84,10 +84,100 @@ Rules: SIM-swap suspicion or ≥3 attempts on any channel → `ESCALATED`;
 any FAILED/EXPIRED channel → `BLOCKED`; all present channels VERIFIED →
 `ALLOWED`; anything PENDING at timeout → `BLOCKED`.
 
+### POST /otp/send — generate and dispatch an OTP
+
+Email (SMTP) is the PRIMARY channel; SMS (Twilio) is secondary, used only
+when `SMS_ENABLED=true`. Phone numbers are normalized to E.164
+automatically (`9819124921` → `+9779819124921` via `DEFAULT_COUNTRY_CODE`).
+
+The endpoint responds in **milliseconds**: the code is generated and
+stored immediately and delivery runs in a background task. SMTP sends
+reuse one persistent pooled connection (warmed at startup), so the email
+itself is submitted in a single round-trip — SMTP handshakes are never
+paid per send.
+
+Request (`email` required, `phone` optional):
+```json
+{"txn_id": "TXN-20260703-A9F3C1AB", "email": "user@example.com",
+ "phone": "9819124921", "sim_swap": false}
+```
+Response (both channels queued):
+```json
+{"email": true, "sms": true, "channels": ["email", "sms"],
+ "queued": true, "stored": true, "ttl_seconds": 300}
+```
+Response (SIM swap suspected — SMS suppressed, ONE alert+OTP email):
+```json
+{"email": true, "sms": false, "channels": ["email"],
+ "queued": true, "stored": true, "ttl_seconds": 300}
+```
+The 6-digit code lives in Redis with a 5-minute TTL (key: `otp:{txn_id}`)
+together with the channel list. After dispatch completes, the challenge is
+reconciled to the channels that actually delivered — only those must
+verify, and if nothing delivered the challenge is revoked (a later verify
+returns `BLOCKED`). If no usable channel exists at request time, nothing
+is stored (`"queued": false, "stored": false`). On `sim_swap: true`, SMS
+is suppressed to prevent an attacker reading it on a swapped SIM.
+
+### GET /otp/status/{txn_id} — challenge status (for UI feedback)
+
+Returns delivery/verification state; the code itself is **never** returned:
+```json
+{"active": true, "dispatching": false, "channels_sent": ["email"],
+ "verified": {"email": false}, "attempts_used": 0,
+ "sim_swap": false, "ttl_seconds": 287}
+```
+`{"active": false, ...}` once the challenge expired, was burned by a
+successful verify, or was revoked because no channel delivered.
+
+### POST /otp/verify — submit and verify an OTP code
+
+Request:
+```json
+{"txn_id": "TXN-20260703-A9F3C1AB", "code": "482913", "channel": "email"}
+```
+- `channel`: `"email"` (default) or `"sms"`; legacy `"ch1"`/`"ch2"` accepted.
+
+Response (correct code, all delivered channels verified — the code is
+burned, one-time use):
+```json
+{"verified": true, "channel": "email", "final_decision": "ALLOWED"}
+```
+If another delivered channel is still outstanding:
+```json
+{"verified": true, "channel": "email", "awaiting": ["sms"],
+ "final_decision": "PENDING"}
+```
+Response (wrong code, retries remaining):
+```json
+{"verified": false, "reason": "INVALID", "attempts_remaining": 2,
+ "final_decision": "PENDING"}
+```
+Response (expired / already used / never sent):
+```json
+{"verified": false, "reason": "EXPIRED", "final_decision": "BLOCKED"}
+```
+Response (3+ failed attempts — brute-force lockout):
+```json
+{"verified": false, "reason": "EXCEEDED_ATTEMPTS",
+ "final_decision": "ESCALATED"}
+```
+Response (SIM-swap challenge — a correct code proves email possession but
+the case still goes to an analyst):
+```json
+{"verified": true, "channel": "email", "reason": "SIM_SWAP_REVIEW",
+ "final_decision": "ESCALATED"}
+```
+
 ### GET /health — service health (no auth)
 
-`{"api": "ok", "postgres": "ok", "redis": "ok"}` — each store reports
-`down` instead of failing the endpoint.
+```json
+{"api": "ok", "postgres": "ok", "redis": "ok", "email": "ok", "sms": "ok",
+ "otp_threshold": 0.255, "block_threshold": 0.335}
+```
+Stores report `down` instead of failing the endpoint; notification
+channels report `off` when unconfigured/disabled. The thresholds let the
+dashboard draw the decision boundaries on the probability bar.
 
 ### GET /stats — decision counts + latency (admin only)
 

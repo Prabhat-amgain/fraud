@@ -3,18 +3,16 @@ services:
     build: .
     ports: ["8000:8000"]
     env_file: .env
-    depends_on: [postgres, redis, neo4j]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      neo4j:
+        condition: service_started
     volumes:
       - ./data:/data            # dataset CSVs/JSON (mounted read-write)
       - ./models:/models        # trained model artifacts
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: all
-              capabilities: [gpu]
-
   postgres:
     image: postgres:16-alpine
     environment:
@@ -23,10 +21,20 @@ services:
       POSTGRES_DB: frauddb
     ports: ["5432:5432"]
     volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fraud -d frauddb"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
 
   redis:
     image: redis:7-alpine
     ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
   neo4j:
     image: neo4j:5

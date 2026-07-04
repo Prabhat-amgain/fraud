@@ -17,7 +17,8 @@ layer contains business logic.
 │ APPLICATION LAYER (app/)                                             │
 │                                                                      │
 │  FastAPI routes (app/api)                                            │
-│    /auth/*  /score  /score/batch  /verdict/{id}  /otp/resolve        │
+│    /auth/*  /score  /score/batch  /verdict/{id}                      │
+│    /otp/send  /otp/verify  /otp/status/{id}  /otp/resolve            │
 │    /health  /stats                                                   │
 │         │                                                            │
 │         ▼                                                            │
@@ -45,6 +46,40 @@ layer contains business logic.
 ```
 
 ## 2. Data Flow
+
+### 2.0 Basic workflow — what happens on one dashboard click
+
+The dashboard is a thin viewer: it never talks to an agent, a model, or a
+database — only to the JSON API. Everything below the first arrow is
+server-side.
+
+```
+ ① analyst fills the form / clicks a preset  (demo/dashboard.html)
+        │  POST /score  {txn_id, account, amount, txn_type, email, phone, …}
+        ▼
+ ② JWT auth + Pydantic validation
+        ▼
+ ③ orchestrator fans out to ALL FIVE agents in parallel (asyncio.gather)
+      velocity · geo · device · graph · behavior(ML)
+        ▼
+ ④ synthesis: weighted ensemble (weights depend on txn_type)
+      probability → ALLOW | OTP_ONLY | BLOCK   (thresholds from .env)
+        ▼
+ ⑤ verdict persisted to Postgres (+ audit trail) and returned as JSON:
+      {fraud_probability, decision, agent_scores{score,flag,reasons,weights}}
+        │
+        ├─▶ ⑥ UI renders that JSON: decision stamp, probability bar with
+        │     threshold ticks, per-agent cards + reasons, weight grid,
+        │     session-history row  — no client-side scoring logic at all
+        │
+        └─▶ ⑦ side-effect (fire-and-forget, never delays the verdict):
+              decision OTP_ONLY/BLOCK or SIM-swap → OTP stored in Redis,
+              email (primary) + SMS (optional) dispatched in background
+                        │
+ ⑧ UI polls GET /otp/status/{txn_id} → "delivered via email + sms"
+ ⑨ analyst/customer enters the 6-digit code → POST /otp/verify
+      → ALLOWED (code burned) | PENDING | BLOCKED | ESCALATED
+```
 
 ### 2.1 Live scoring (one transaction)
 
@@ -83,13 +118,50 @@ Every noise issue documented in the data dictionary is handled in
 2dp/4dp amounts, malformed IPs, null MCC imputation, missing device flags,
 string-boolean coercion.
 
-### 2.3 Offline training
+### 2.3 OTP interlock & SIM-swap flow
 
 ```
-fraud_labels_train.csv ──▶ scripts/train_behavior.py  (honest hedge model)
-train + eval labels ─────▶ scripts/train_final.py     (BlendModel, GPU)
-scored_train.csv ────────▶ scripts/tune_thresholds.py (FPR-capped tuning → .env)
-account graph ───────────▶ scripts/train_graph.py     (PageRank + Louvain → Redis)
+decision = OTP_ONLY / BLOCK  (or sim_swap_suspected = true)
+        │
+        ▼
+send_otp(txn_id, phone, email)          app/core/otp.py
+   1. 6-digit code → Redis  otp:{txn_id}  (TTL 5 min, attempts=0)
+   2. respond to caller IMMEDIATELY (~20 ms)
+   3. background task dispatches:
+        email  — persistent pooled SMTP conn (handshake paid at startup)
+        SMS    — Twilio, phone normalized to E.164; on trial accounts
+                 TWILIO_TO_OVERRIDE pins every SMS to the verified number
+   4. reconcile: challenge shrinks to channels that DELIVERED
+      (none delivered → challenge revoked; verify returns BLOCKED)
+
+verify_otp(txn_id, code, channel)
+   wrong code            → PENDING   (3 attempts, then ESCALATED)
+   correct, all channels → ALLOWED   (key deleted — one-time use)
+   correct, one waiting  → PENDING   (awaiting: [sms])
+   sim-swap challenge    → ESCALATED (even a correct code → analyst review)
+```
+
+**SIM-swap handling.** When `sim_swap_suspected` is set: SMS is suppressed
+(the swapped SIM belongs to the attacker — an OTP there is a gift), ONE
+email carries alert + OTP (a channel the SIM thief doesn't control), and a
+correct code still resolves ESCALATED — identity is in doubt, so no
+automated path fully clears it. This matches the dataset semantics
+(otp_logs: `sim_swap_suspected` → `final_decision = ESCALATED`, always).
+
+The flag arrives as a request field, which **simulates the telco signal**
+(in the dataset it originates from the SMS gateway, not the customer). This
+is fail-safe by construction: the flag can only make handling *stricter* —
+setting it never bypasses scoring, and omitting it grants nothing. In
+production it would be set server-side from HLR/SIM-change events or SMS
+delivery-receipt anomalies rather than trusted from the client.
+
+### 2.4 Offline training
+
+```
+fraud_labels_train.csv ───────▶ scripts/train_final.py     (LightGBM, train labels only)
+fraud_labels_eval_HIDDEN.csv ──▶ scripts/batch_predict.py  (test/verdict ONLY — never training)
+scored_train.csv ──────────────▶ scripts/tune_thresholds.py (FPR-capped tuning → .env)
+account graph ─────────────────▶ scripts/train_graph.py     (PageRank + Louvain → Redis)
 ```
 
 ## 3. Design Decisions
@@ -103,7 +175,10 @@ account graph ───────────▶ scripts/train_graph.py     (P
 | **Dynamic weights per txn_type** | Smurfing rings ride eSewa P2P (graph 0.40), account takeover shows in geo for ATM (geo 0.35). Encoded in `TYPE_WEIGHTS`. |
 | **Shared feature builder (zero train/serve skew)** | `scripts/features.py` is the single source of truth used by training AND batch scoring; the live agent computes the online-available subset by name. |
 | **FPR-capped threshold tuning** | `tune_thresholds.py <scored> <labels> 0.028` maximizes recall subject to a hard false-positive cap — the business constraint drives the operating point. |
-| **BlendModel artifact** | `0.5 · primary (all released labels) + 0.5 · hedge (train-only)` behind one `predict_proba`. The hedge preserves honest generalization; `scripts/swap_honest_model.py` ships the hedge alone if the team chooses. Full analysis: [MODEL_EVALUATION.md](MODEL_EVALUATION.md). |
+| **Train-labels-only model artifact** | Single LightGBM on `fraud_labels_train.csv` (400k rows). Eval labels are strictly held out for test/verdict. `scripts/swap_honest_model.py` can extract a plain model if a blend backup exists. Full analysis: [MODEL_EVALUATION.md](MODEL_EVALUATION.md). |
+| **Email-primary notifications, non-blocking** | OTP delivery never sits on the scoring path: the verdict returns first, dispatch runs in a background task over a pooled pre-warmed SMTP connection (no per-send TLS handshake), and the challenge reconciles to the channels that actually delivered. SMS is best-effort with a hard timeout. |
+| **SIM-swap = suppress SMS + single alert email + forced escalation** | The compromised channel is never used; possession of the email channel is verified but can only escalate to an analyst, never auto-release. The request flag simulates the telco signal and can only tighten handling, never loosen it (see §2.3). |
+| **Thin UI** | The dashboard renders the verdict JSON verbatim — zero scoring logic in the browser, so any client (curl, mobile, batch replay) sees identical behavior. Decision thresholds are read from `/health` so the UI never hardcodes policy. |
 | **12-factor config** | All secrets/tunables via `.env` (`app/config.py`); nothing sensitive in code. |
 | **Repository pattern** | All SQL lives in `app/data/repositories.py`, 100% parameterized (`$1..$n`) — injection-proof by construction. |
 

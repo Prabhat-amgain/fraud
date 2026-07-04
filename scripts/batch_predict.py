@@ -6,6 +6,10 @@ plus vectorized agent components + synthesis, in minutes not hours.
       /data /models/behavior.joblib /data/fraud_labels_eval_HIDDEN.csv \
       /data/submission_team.csv
 
+NOTE: fraud_labels_eval_HIDDEN.csv is RESTRICTED to test and verdict
+generation ONLY — never used for training. Use fraud_labels_train.csv
+for threshold tuning.
+
 The live agent API (localhost:8000) remains the demo/latency showcase;
 this is the bulk path for the 1M+ row submission.
 """
@@ -96,7 +100,9 @@ def main(data_dir, model_path, eval_csv, out_csv):
             default="behavioral_anomaly")
         ftype = np.where(decision == "ALLOW", "", ftype)
 
-        ms = (time.time() - t0) * 1000 / max(si + len(df), 1)
+        # amortized wall-clock ms/txn; spec requires INT so ceil to >=1
+        ms = max(1, int(np.ceil(
+            (time.time() - t0) * 1000 / max(si + len(df), 1))))
         out = pd.DataFrame({
             "txn_id": df["txn_id"],
             "fraud_probability": np.round(final, 5),
@@ -110,7 +116,7 @@ def main(data_dir, model_path, eval_csv, out_csv):
                 "behavior_agent": round(float(beh[i]), 3),
                 "synthesis_agent": round(float(final[i]), 3)})
                 for i in range(len(df))],
-            "latency_ms": round(ms, 2),
+            "latency_ms": ms,
         })
         out.to_csv(out_csv, index=False, mode="w" if first else "a",
                    header=first)

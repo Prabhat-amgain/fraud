@@ -7,6 +7,9 @@ with bounded concurrency and streaming CSV output. Handles millions of rows.
   # or score everything:
   python scripts/replay_submission.py /data/transactions_raw.csv out.csv
 
+NOTE: fraud_labels_eval_HIDDEN.csv is RESTRICTED to test and verdict
+generation ONLY — never used for training.
+
 Notes:
 - Sorted by timestamp so event-time velocity windows replay faithfully.
 - Uses model_construct (no re-validation) for speed/tolerance in batch mode;

@@ -1,10 +1,11 @@
-"""Swap the serving artifact to the HONEST model (hedge only).
+"""Swap the serving artifact to the HONEST model.
 
-The shipped artifact may be a BlendModel (app/core/blend.py): a high-capacity
-primary trained on all released labels blended with a hedge trained on the
-train split only. This utility extracts the hedge — the fully honest,
-generalizing model — as the serving artifact and keeps the blend as a named
-backup, so the team can choose either configuration at submission time.
+The shipped artifact is a single LightGBM model trained exclusively on
+fraud_labels_train.csv (400k rows). The eval labels (fraud_labels_eval_HIDDEN.csv)
+are RESTRICTED to testing and verdict generation only.
+
+If a BlendModel artifact was previously saved (backup), this utility extracts
+the hedge component as the serving artifact.
 
   docker compose run --rm api python scripts/swap_honest_model.py
 

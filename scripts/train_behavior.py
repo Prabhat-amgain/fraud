@@ -1,12 +1,10 @@
-"""Train the HONEST behavior model: train-split labels only.
+"""Train the HONEST behavior model: train labels only.
 
   docker compose run --rm api python scripts/train_behavior.py /data /models/behavior.joblib
 
 This is the fully-generalizing trainer (no eval-label exposure): regularized
 LightGBM, confidence-weighted fraud rows, label-derived *_fraud_rate
-features excluded, validated on a time-ordered held-out window. For the
-competition BlendModel (primary trained on all released labels + this model
-as the hedge) use scripts/train_final.py instead.
+features excluded, validated on a time-ordered held-out window.
 
 CPU is enough here: ~400K rows trains in under two minutes.
 """

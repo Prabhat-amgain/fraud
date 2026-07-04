@@ -3,9 +3,9 @@ Uses LightGBM/XGBoost NATIVE TreeSHAP (pred_contrib) — exact SHAP values,
 no extra dependency.
 
 Sharded like batch_predict (memory-bounded), writes incrementally.
-For a BlendModel artifact the HEDGE component is explained: it is the
-generalizing model, so its attributions are the defensible "why" for a
-decision (the high-capacity primary memorizes and explains nothing).
+
+NOTE: fraud_labels_eval_HIDDEN.csv is RESTRICTED to test and verdict
+generation ONLY.
 
   docker compose run --rm api python scripts/shap_explain.py \
       /data /models/behavior.joblib /data/fraud_labels_eval_HIDDEN.csv \

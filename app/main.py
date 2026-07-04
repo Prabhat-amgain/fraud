@@ -5,6 +5,7 @@ Layered architecture:
   APPLICATION LAYER -> app/api + app/core + app/agents (business logic)
   DATA LAYER        -> app/data (Postgres, Redis, Neo4j behind repositories)
 """
+import asyncio
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -33,11 +34,14 @@ async def lifespan(app: FastAPI):
     # connection here keeps the first scored transaction as fast as the rest.
     from app.agents.registry import get_agents
     from app.data.redis_client import get_redis
+    from app.core.notification import warm_smtp_pool
     get_agents()
     try:
         await get_redis().ping()
     except Exception:
         log.warning("redis unreachable at startup — velocity/device agents will fail open")
+    # SMTP handshake is ~1-2s; pay it now so the first OTP email is fast.
+    asyncio.ensure_future(warm_smtp_pool())
     log.info("startup complete")
     yield
     await close_pool()

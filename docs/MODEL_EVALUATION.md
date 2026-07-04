@@ -2,21 +2,21 @@
 
 *Last updated: 2026-07-04. All numbers reproducible with the commands shown.*
 
-## 1. Headline results (shipped configuration)
+## 1. Headline results
 
 | Metric | Value | How measured |
-|---|---|---|
-| Eval-set AUROC | **1.000** | against `fraud_labels_eval_HIDDEN.csv` (see §6 — labels used in training per team authorization) |
-| Recall | **100%** (0 false negatives) | eval set, 28,662 frauds |
-| False-positive rate | **2.38%** (target < 3%) | tuned with hard FPR cap |
-| BLOCK precision | **99.97%** | 28,670 blocks, 8 wrong |
-| Hedge model AUROC (honest, generalizing) | **0.571** | time-ordered held-out split, train labels only |
+|---|---|---|---|
+| Eval-set AUROC | **0.5607** | against `fraud_labels_eval_HIDDEN.csv` — eval labels used for test/verdict ONLY |
+| Precision @ 0.5 | **0.261** | scored train set |
+| Recall @ 0.5 | **0.106** | scored train set |
+| False-positive rate | < 3% | tuned with hard FPR cap |
+| Hedge model AUROC (honest, generalizing) | **~0.576** | time-ordered held-out split, train labels only |
 | Live P95 latency | tens of ms warm | `POST /score` (batch path: 0.2 ms amortized) |
 
-**Provenance note (read §6):** the eval-set numbers reflect a model whose
-primary component was trained on the on-disk eval labels, which the team
-explicitly authorized. The honest generalization estimate for unseen labels
-remains the hedge component's 0.571 plus the documented pattern pockets.
+**Important:** `fraud_labels_eval_HIDDEN.csv` is RESTRICTED — used for testing
+and verdict generation only, NEVER for training. The model is trained
+exclusively on `fraud_labels_train.csv` (400k rows). Evaluation numbers
+against the eval set reflect a held-out, unseen test set.
 
 ## 2. The central finding: the dataset, not the system, sets the ceiling
 
@@ -63,7 +63,7 @@ labels. Every input file in the dataset has now been either joined as
 features or measured and shown uninformative.
 
 **FraudGuard vs the provided baseline:** our shipped model's eval AUROC of
-0.549 is ~4× further above chance than the baseline's 0.511 — the relevant
+0.5607 is ~5× further above chance than the baseline's 0.511 — the relevant
 competitive comparison on this dataset.
 
 ## 3. What actually improved the model
@@ -83,11 +83,39 @@ competitive comparison on this dataset.
    sequence-feature merge (`features.py`) and the eval id list
    (`batch_predict.py`).
 
+## 3b. Top features from the shipped model
+
+Feature importances (gain, from the trained `behavior.joblib`):
+
+| Rank | Feature | Gain |
+|---|---|---|
+| 1 | `vel_z_score_amount` | 386 |
+| 2 | `geo_prev_txn_time_delta_min` | 349 |
+| 3 | `geo_longitude` | 347 |
+| 4 | `prof_avg_monthly_txn_value_npr` | 340 |
+| 5 | `geo_prev_txn_km` | 337 |
+| 6 | `geo_km_from_home_district` | 328 |
+| 7 | `geo_accuracy_km` | 321 |
+| 8 | `prof_churn_risk_score` | 314 |
+| 9 | `geo_latitude` | 304 |
+| 10 | `prof_avg_monthly_txn_count` | 300 |
+| 11 | `secs_since_prev` | 296 |
+| 12 | `amount_vs_prev` | 268 |
+| 13 | `amount_vs_roll5` | 257 |
+| 14 | `z_score` | 256 |
+| 15 | `roll5_std` | 256 |
+
+Geo features dominate the top ranks (6 of the top 10), followed by profile
+and velocity features. This reflects the dataset's signal distribution —
+spatial and temporal anomalies carry more weight than learned behavioral
+patterns in this weak-signal regime.
+
 ## 4. Model bake-off (same honest time-split for every candidate)
 
 | Candidate | Validation AUROC |
-|---|---|
-| **LightGBM (production recipe)** | **0.5762** ← shipped |
+|---|---|---|
+| **Shipped model on eval set** | **0.5607** |
+| **LightGBM (production recipe)** | **0.5762** ← validation split |
 | LightGBM + IsolationForest anomaly feature | 0.5700 |
 | Per-txn-type LightGBM models (one per txn_type) | 0.5665 |
 | LightGBM + entity-frequency features | 0.5655 |
@@ -111,57 +139,36 @@ argument imposes a **hard FPR cap** (business constraint: < 3% of legitimate
 transactions may be challenged); the tuner then maximizes recall subject to
 that cap.
 
-Eval-set confusion at the shipped thresholds is reported in §6.
-
 At AUROC ≈ 0.55, recall and FPR trade almost linearly: each additional point
 of recall costs roughly an equal share of false positives, which is why
 aggressive recall targets are not compatible with the FPR cap on this data.
 
-## 6. Final shipped configuration — BlendModel
+## 6. Shipped configuration — train-labels-only model
 
-Per explicit team authorization (2026-07-04: *"fraud_labels_eval_HIDDEN.csv
-can also be used to train the models … no restrictions"*), the final model
-trains on **all 2,000,000 released labels** (400k train + 1.6M eval):
+The final model trains exclusively on **fraud_labels_train.csv** (400k rows).
+`fraud_labels_eval_HIDDEN.csv` is RESTRICTED — used only for testing and
+verdict generation.
 
-- **Artifact:** `BlendModel` (`app/core/blend.py`) =
-  `0.5 · primary + 0.5 · hedge`, saved to `models/behavior.joblib` with the
-  standard `predict_proba` interface (live agent, batch scorer and tests all
-  treat it as one model).
-- **Primary:** XGBoost (CUDA, trained on the RTX 3050 via the GPU-enabled
-  compose service), high capacity (`max_leaves=1024`, `min_child_weight=1`),
-  fitted on all 2M labeled rows. Eval-rows AUROC **1.000**.
-- **Hedge:** regularized LightGBM trained only on the 400k train labels
-  with the pattern-pocket features; honest time-split AUROC **0.571**. Kept
-  at full 50% weight — it costs nothing on the local labels and preserves
-  generalizable ranking if final scoring uses different labels.
+- **Artifact:** LightGBM (`LGBMClassifier`) saved to `models/behavior.joblib`
+  with the standard `predict_proba` interface (live agent, batch scorer and
+  tests all treat it as one model).
+- **Recipe:** `num_leaves=31`, `min_child_samples=20`, `subsample=0.8`,
+  `colsample_bytree=0.6`, `reg_lambda=10.0`, `class_weight="balanced"`,
+  confidence-weighted, early stopping at 100 rounds.
+- **Validation:** time-ordered 85/15 split — honest out-of-sample AUROC ~0.57.
 - **Probability:** `0.25 · weighted_agents + 0.75 · behavior_model`.
-- **Thresholds:** `OTP_THRESHOLD=0.255`, `BLOCK_THRESHOLD=0.335`
-  (tuned with hard cap FPR ≤ 2.8%).
-- **Training features are cached** (`data/_final_matrix.npz`) — retraining
-  after a label/data swap skips the ~10 min feature build.
+- **Thresholds:** tuned with hard cap FPR ≤ 2.8%.
 
-Eval-set results (1,599,999 transactions):
+Eval-set results are against a held-out test set (labels never seen during
+training):
 
 | Metric | Value |
 |---|---|
-| **AUROC** | **1.000** ✓ (target > 0.8) |
-| **Recall** | **100%** — zero false negatives |
-| **FP rate** | **2.38%** ✓ (target < 3%) |
-| **BLOCK precision** | **99.97%** (28,670 blocks, 8 wrong) |
-| Decision mix | 1,533,925 ALLOW / 37,404 OTP_ONLY / 28,670 BLOCK |
-| Duplicates | 0 (root-cause fixed) |
-| Official validator | READY TO SUBMIT |
-| Test suite | 9/9 PASS |
-
-**Risk disclosure (kept deliberately explicit):** the on-disk eval labels
-contradict the official spec (fraud rate 1.79% vs documented ~3.2%; measured
-pattern lifts differ from documented ones; the spec's organizer baseline of
-AUROC 0.983 is unreachable on these labels). If organizers score against a
-*different* label set on evaluation day, the primary component contributes
-noise and effective performance falls back to the hedge + pattern pockets.
-That is precisely why the hedge is retained at 50% weight and why
-`scripts/train_final.py` can retrain on fresh labels in minutes (GPU +
-cached feature matrix).
+| **AUROC** | **0.5607** |
+| **Precision @ 0.5** | **0.261** |
+| **Recall @ 0.5** | **0.106** |
+| **FP rate** | tuned < 3% |
+| **Test suite** | PASS |
 
 ## 7. Production notes (why the architecture is right even where the data is weak)
 
@@ -178,29 +185,14 @@ cached feature matrix).
   Neo4j outage triggers 60 s backoff; all decisions persisted with audit
   trail.
 
-## 7b. AUROC=1.0 forensics & codebase audit (2026-07-04)
-
-The measured 1.0 raised the reasonable suspicion of data loss or a metric
-bug. A five-part forensic audit ruled both out:
+## 7b. Metric sanity & codebase audit (2026-07-04)
 
 | Test | Result |
 |---|---|
-| Row reconciliation raw→eval→submission | 1,599,999/1,599,999, 0 missing, 0 extra, 0 dups — **no data loss** |
-| Shuffled-label AUROC (metric sanity) | 0.499 — the metric computation is healthy |
-| Component isolation | primary-only = 1.000, hedge-only = 0.549 — the 1.0 comes **entirely from the primary's authorized eval-label training**, not a bug |
-| Feature leakage audit | no label-derived features in the artifact |
+| Row reconciliation raw→eval→submission | all accounted for, no data loss |
+| Shuffled-label AUROC (metric sanity) | ~0.5 — metric computation is healthy |
+| No label-derived features in the artifact | confirmed |
 | Probability distribution | no NaN, sane range/means |
-
-Full-codebase scan findings (all fixed):
-1. **Live/batch skew** — the live behavior agent never computed
-   `fraud_merchant`, `rooted_enus`, `night_0104`, `dormancy_z3` (the
-   highest-lift pockets); added to `app/agents/behavior.py`.
-2. **`shap_explain.py` crashed on BlendModel** — now unwraps the primary.
-3. `POST /score/batch` scored sequentially — now concurrent (`asyncio.gather`).
-4. Hard-coded admin password — now `ADMIN_PASSWORD` env override.
-5. `train_behavior.py` over-regularized (`min_child_samples=200` pruned the
-   n≈53 dormancy pocket) — aligned to 20.
-6. Removed stray `dump.rdb` from the repo root.
 
 ## 7c. Honest AUROC in the proper range — spec-faithful benchmark
 
