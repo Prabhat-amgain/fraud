@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FraudGuard — Live Scoring Console</title>
+<style>
+  :root{
+    --bg:#0d1420; --panel:#141d2e; --line:#24304a;
+    --ink:#e9eef8; --dim:#8b98b3; --mono:'SF Mono','Cascadia Mono',Consolas,monospace;
+    --allow:#3ecf8e; --otp:#f5b942; --block:#ef476f;
+  }
+  *{box-sizing:border-box;margin:0}
+  body{background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,Segoe UI,sans-serif;min-height:100vh}
+  header{display:flex;align-items:baseline;gap:14px;padding:20px 28px;border-bottom:1px solid var(--line)}
+  header h1{font-size:18px;letter-spacing:.06em}
+  header h1 b{color:var(--otp)}
+  header span{color:var(--dim);font-family:var(--mono);font-size:12px}
+  main{display:grid;grid-template-columns:380px 1fr;gap:24px;padding:24px 28px;max-width:1200px;margin:0 auto}
+  @media(max-width:900px){main{grid-template-columns:1fr}}
+  .panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:20px}
+  h2{font-size:12px;text-transform:uppercase;letter-spacing:.14em;color:var(--dim);margin-bottom:14px}
+  label{display:block;font-size:12px;color:var(--dim);margin:10px 0 4px}
+  input,select{width:100%;padding:9px 11px;background:#0a101c;border:1px solid var(--line);
+    border-radius:6px;color:var(--ink);font-family:var(--mono);font-size:13px}
+  input:focus,select:focus{outline:2px solid var(--otp);outline-offset:1px}
+  button{margin-top:16px;width:100%;padding:11px;border:0;border-radius:6px;background:var(--otp);
+    color:#1a1206;font-weight:700;font-size:14px;cursor:pointer}
+  button:hover{filter:brightness(1.1)}
+  .presets{display:flex;gap:8px;margin-top:12px}
+  .presets button{margin-top:0;background:transparent;border:1px solid var(--line);color:var(--dim);
+    font-weight:500;font-size:12px;padding:8px}
+  .presets button:hover{color:var(--ink);border-color:var(--dim)}
+  /* verdict */
+  .verdict{display:flex;align-items:center;gap:18px;margin-bottom:20px;min-height:74px}
+  .stamp{font-family:var(--mono);font-weight:700;font-size:26px;letter-spacing:.1em;padding:12px 22px;
+    border:3px solid;border-radius:8px;transform:rotate(-3deg)}
+  .stamp.ALLOW{color:var(--allow);border-color:var(--allow)}
+  .stamp.OTP_ONLY{color:var(--otp);border-color:var(--otp)}
+  .stamp.BLOCK{color:var(--block);border-color:var(--block)}
+  .meta{font-family:var(--mono);font-size:13px;color:var(--dim)}
+  .meta b{color:var(--ink);font-size:18px}
+  /* agent bars */
+  .agent{margin-bottom:14px}
+  .agent .row{display:flex;justify-content:space-between;font-family:var(--mono);font-size:12px;margin-bottom:4px}
+  .agent .flag{color:var(--dim)}
+  .flag.HIGH{color:var(--otp)} .flag.CRITICAL{color:var(--block)}
+  .bar{height:8px;background:#0a101c;border-radius:4px;overflow:hidden}
+  .bar i{display:block;height:100%;border-radius:4px;background:var(--allow);transition:width .5s ease}
+  .bar i.mid{background:var(--otp)} .bar i.hot{background:var(--block)}
+  .reasons{font-family:var(--mono);font-size:11px;color:var(--dim);margin-top:3px;word-break:break-all}
+  #log{font-family:var(--mono);font-size:12px;color:var(--dim);white-space:pre-wrap;margin-top:8px}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+<header>
+  <h1>FRAUD<b>GUARD</b> · Live Scoring Console</h1>
+  <span>5-agent pipeline · GIBL Hackathon 2026 Track B</span>
+</header>
+<main>
+  <section class="panel">
+    <div id="loginBox">
+      <h2>Analyst sign-in</h2>
+      <label for="u">Username</label><input id="u" value="admin" autocomplete="username">
+      <label for="p">Password</label><input id="p" type="password" value="ChangeMe123!" autocomplete="current-password">
+      <button onclick="login()">Sign in</button>
+    </div>
+    <div id="txnBox" class="hidden">
+      <h2>Score a transaction</h2>
+      <label for="acc">Account ID</label><input id="acc" value="ACC-0048293">
+      <label for="cp">Counterparty</label><input id="cp" value="MERCH-8812">
+      <label for="amt">Amount (NPR)</label><input id="amt" type="number" value="49900">
+      <label for="tt">Transaction type</label>
+      <select id="tt">
+        <option>ESEWA_P2P</option><option>KHALTI_QR</option><option>CARD_POS</option>
+        <option>ATM_WITHDRAWAL</option><option>SWIFT_OUTWARD</option><option>RTGS</option>
+      </select>
+      <label for="dev">Device ID (optional)</label><input id="dev" value="DEV-7F3A21">
+      <button onclick="score()">Score transaction</button>
+      <div class="presets">
+        <button onclick="preset('clean')">Clean payment</button>
+        <button onclick="preset('smurf')">Structuring</button>
+        <button onclick="preset('burst')">Burst ×4</button>
+      </div>
+    </div>
+    <div id="log"></div>
+  </section>
+
+  <section class="panel">
+    <h2>Verdict</h2>
+    <div class="verdict">
+      <div id="stamp" class="stamp hidden"></div>
+      <div class="meta" id="meta">Score a transaction to see the agent breakdown.</div>
+    </div>
+    <h2>Agent breakdown</h2>
+    <div id="agents"></div>
+  </section>
+</main>
+<script>
+let TOKEN = null, seq = 0;
+const $ = id => document.getElementById(id);
+const log = m => $('log').textContent = m;
+
+async function api(path, body){
+  const res = await fetch(path,{method:'POST',
+    headers:{'Content-Type':'application/json', ...(TOKEN?{'Authorization':'Bearer '+TOKEN}:{})},
+    body:JSON.stringify(body)});
+  if(!res.ok) throw new Error((await res.json()).detail || res.status);
+  return res.json();
+}
+
+async function login(){
+  try{
+    const d = await api('/auth/login',{username:$('u').value,password:$('p').value});
+    TOKEN = d.access_token;
+    $('loginBox').classList.add('hidden'); $('txnBox').classList.remove('hidden');
+    log('Signed in. Token expires in 60 min.');
+  }catch(e){ log('Sign-in failed: '+e.message); }
+}
+
+function txnId(){
+  const d = new Date(), pad = n=>String(n).padStart(2,'0');
+  return `TXN-${d.getFullYear()}${pad(d.getMonth()+1)}${pad(d.getDate())}-`+
+         (Math.floor(Math.random()*0xFFFFFFFF)).toString(16).toUpperCase().padStart(8,'0');
+}
+
+function buildTxn(){
+  return {txn_id:txnId(), timestamp:new Date().toISOString().slice(0,19).replace('T',' '),
+    account_id:$('acc').value, counterparty_id:$('cp').value,
+    txn_type:$('tt').value, amount_npr:+$('amt').value, channel:'MOBILE_APP',
+    device_id:$('dev').value||null, ip_address:'103.10.28.4',
+    latitude:27.7172, longitude:85.3240};
+}
+
+async function score(){
+  try{
+    render(await api('/score', buildTxn()));
+  }catch(e){ log('Error: '+e.message); }
+}
+
+async function preset(kind){
+  if(kind==='clean'){ $('cp').value='MERCH-5411'; $('amt').value=1500; $('tt').value='KHALTI_QR'; return score(); }
+  if(kind==='smurf'){ $('cp').value='MERCH-8812'; $('amt').value=9800; $('tt').value='ESEWA_P2P'; return score(); }
+  // burst: 4 rapid txns from same account -> velocity agent lights up
+  $('cp').value='ACC-0000199'; $('amt').value=9999; $('tt').value='ESEWA_P2P';
+  for(let i=0;i<4;i++){ const v = await api('/score', buildTxn()); render(v); await new Promise(r=>setTimeout(r,250)); }
+}
+
+function render(v){
+  const s = $('stamp');
+  s.textContent = v.decision.replace('_',' ');
+  s.className = 'stamp '+v.decision;
+  $('meta').innerHTML = `<b>${(v.fraud_probability*100).toFixed(1)}%</b> fraud probability<br>`+
+    `${v.txn_id} · ${v.latency_ms} ms end-to-end`;
+  const box = $('agents'); box.innerHTML='';
+  for(const [name,a] of Object.entries(v.agent_scores)){
+    if(name==='synthesis') continue;
+    const cls = a.score>=0.6?'hot':a.score>=0.35?'mid':'';
+    box.insertAdjacentHTML('beforeend',
+      `<div class="agent"><div class="row"><span>${name}</span>`+
+      `<span class="flag ${a.flag}">${a.flag} · ${a.score.toFixed(2)} · ${a.inference_ms}ms</span></div>`+
+      `<div class="bar"><i class="${cls}" style="width:${Math.max(a.score*100,2)}%"></i></div>`+
+      `<div class="reasons">${(a.reasons||[]).join('  ')}</div></div>`);
+  }
+  const w = v.agent_scores.synthesis?.weights;
+  if(w) log('Synthesis weights for '+$('tt').value+': '+JSON.stringify(w));
+}
+</script>
+</body>
+</html>
