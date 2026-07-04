@@ -133,9 +133,11 @@ async def test_email_paths(monkey_sent):
 async def test_dual_dispatch(monkey_sent):
     settings.email_from, settings.email_password = "x@y.z", "pw"
     settings.sms_enabled = False
+    notification.reset_smtp_pool()
+    _FakeSMTP.constructed = 0
 
     r = await notification.send_otp_dual("+977981", "a@b.c",
-                                         {"email": "123456", "sms": "999111"})
+                                         {"email": "123456", "sms": "123456"})
     assert r["email"] is True and r["sms"] is False
     assert r["channels"] == ["email"]
     assert "123456" in monkey_sent[-1][2]
@@ -167,6 +169,19 @@ async def test_dual_dispatch(monkey_sent):
     assert "111222" in monkey_sent[-1][2] and "canary" in monkey_sent[-1][2]
     assert "333444" not in monkey_sent[-1][2], "email must not contain SMS code"
     ok("send_otp_dual: SIM-swap canary SMS -> distinct code, generic text")
+
+    # Normal mode: same code to both channels
+    sms_log.clear()
+    notification.send_sms = spy_sms
+    r = await notification.send_otp_dual("+9779819124921", "a@b.c",
+                                         {"email": "999888", "sms": "999888"},
+                                         sim_swap=False)
+    notification.send_sms = real_sms
+    assert set(r["channels"]) == {"email", "sms"}
+    assert "999888" in sms_log[-1]
+    assert "999888" in monkey_sent[-1][2]
+    assert "canary" not in monkey_sent[-1][2]
+    ok("send_otp_dual: normal mode -> same code to both channels")
 
 
 class _FakeTwilio:
@@ -255,7 +270,7 @@ async def test_otp_flow(monkey_sent):
     assert v["final_decision"] == "ESCALATED"
     ok("verify_otp: 4th attempt -> ESCALATED (brute-force lockout)")
 
-    # --- dual-channel interlock: both must verify ---
+    # --- dual-channel interlock (same code for both) ---
     settings.sms_enabled = True
     real_sms, real_client = notification.send_sms, notification.TwilioClient
     notification.TwilioClient = object()      # twilio lib not needed offline
@@ -269,14 +284,12 @@ async def test_otp_flow(monkey_sent):
     state = json.loads(fake.store["otp:TXN-20260704-AAAA0003"])
     assert set(state["sent"]) == {"email", "sms"}, "both channels kept after delivery"
     ecode, scode = state["codes"]["email"], state["codes"]["sms"]
-    assert ecode != scode, "channels must get DISTINCT codes"
-    v = await otp.verify_otp("TXN-20260704-AAAA0003", ecode, channel="sms")
-    assert v["reason"] == "INVALID", "email code must NOT verify sms channel"
+    assert ecode == scode, "normal OTP: same code for both channels"
+    assert state["same_code"] is True, "same_code flag must be set"
+    # Same code entered once -> ALLOWED (both channels verified)
     v = await otp.verify_otp("TXN-20260704-AAAA0003", ecode, channel="email")
-    assert v["final_decision"] == "PENDING" and v["awaiting"] == ["sms"]
-    v = await otp.verify_otp("TXN-20260704-AAAA0003", scode, channel="ch2")  # legacy alias
-    assert v["final_decision"] == "ALLOWED"
-    ok("verify_otp: dual-channel interlock, distinct codes, cross-channel rejected")
+    assert v["final_decision"] == "ALLOWED", "one code verifies both"
+    ok("verify_otp: dual-channel interlock, same code for email+sms -> both verified")
 
     # --- SIM swap: email code -> review; SMS canary code -> tripped ---
     r = await otp.send_otp("TXN-20260704-AAAA0004", "9819124921", "a@b.c",
@@ -352,7 +365,8 @@ class _FakeSMTP:
         pass
 
     def send_message(self, msg):
-        SENT.append((msg["To"], msg["Subject"], msg.get_payload()))
+        body = msg.get_payload(decode=True).decode("utf-8", errors="replace")
+        SENT.append((msg["To"], msg["Subject"], body))
 
 
 async def main():

@@ -69,6 +69,14 @@ async def hydrate_redis(data_dir: str):
 
     pipe = r.pipeline(transaction=False)
     n = 0
+    # Seed demo-preset account profiles
+    pipe.hset(f"profile:ACC-0000199", mapping={
+        "avg_amount": "50000.00", "std_amount": "20000.00", "dormant": "0",
+    })
+    pipe.hset(f"profile:ACC-0048293", mapping={
+        "avg_amount": "2000.00", "std_amount": "500.00", "dormant": "0",
+    })
+    n += 2
     for acc, c in cnts.items():
         mean = sums[acc] / c
         var = max(sqs[acc] / c - mean ** 2, 0.0)

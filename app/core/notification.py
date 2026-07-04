@@ -228,16 +228,16 @@ async def send_sms(to_phone: str, message: str) -> bool:
 
 async def send_otp_dual(phone: str, email: str, codes: dict,
                         sim_swap: bool = False) -> dict:
-    """Dispatch OTP codes — one DISTINCT code per channel, so a code read
-    from one channel can never verify the other.
+    """Dispatch OTP codes.
 
-    Normal flow: email (primary) + optional SMS, in parallel.
-    SIM swap:    the email carries the alert + the email code; the SMS
-                 code still goes to the (suspect) SIM as a CANARY — the
-                 legitimate customer is told by email not to use it, so
-                 whoever submits the SMS code is holding the swapped SIM.
+    Normal flow: the SAME code is sent via email (primary) and SMS (opt.),
+    so verifying once releases both channels — no channel picker needed.
+    SIM swap:    DISTINCT codes per channel — the email carries the alert
+                 + the email code; the SMS code is a canary to the suspect
+                 SIM (whoever enters it holds the swapped SIM).
 
     codes: {"email": "123456", "sms": "654321"} (either key optional).
+           In normal flow both keys hold the SAME value.
     Returns {"email": bool, "sms": bool, "channels": [delivered...]}.
     """
     results = {"email": False, "sms": False}
@@ -252,11 +252,11 @@ async def send_otp_dual(phone: str, email: str, codes: dict,
             f"support immediately.")
         subject = "FraudGuard - SIM Swap Alert + Verification Code"
     else:
-        email_body = (f"Your FraudGuard OTP is: {codes.get('email', '')}. "
+        code = codes.get('email') or codes.get('sms', '')
+        email_body = (f"Your FraudGuard OTP is: {code}. "
                       f"Valid for 5 minutes.")
         subject = "FraudGuard - OTP Verification"
-    # the SMS is deliberately generic — never tips off a SIM thief
-    sms_body = (f"Your FraudGuard OTP is: {codes.get('sms', '')}. "
+    sms_body = (f"Your FraudGuard OTP is: {codes.get('sms', codes.get('email', ''))}. "
                 f"Valid for 5 minutes.")
 
     email_task = send_email(email, subject, email_body) \

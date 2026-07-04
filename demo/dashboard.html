@@ -149,8 +149,8 @@
       </div>
       <label for="dev">Device ID</label><input id="dev" value="DEV-7F3A21">
       <div class="row">
-        <div><label for="email">Email (OTP — primary)</label><input id="email" type="email" placeholder="you@example.com"></div>
-        <div><label for="phone">Phone (SMS — optional)</label><input id="phone" placeholder="98XXXXXXXX — trial: SMS goes to verified no."></div>
+        <div><label for="email">Email (OTP — primary)</label><input id="email" type="email" placeholder="you@example.com" value="demo@example.com"></div>
+        <div><label for="phone">Phone (SMS — optional)</label><input id="phone" placeholder="98XXXXXXXX — trial: SMS goes to verified no." value="9819124921"></div>
       </div>
       <div class="cb-row">
         <input id="simswap" type="checkbox">
@@ -158,10 +158,10 @@
       </div>
       <button onclick="score()" id="scoreBtn">Score transaction</button>
       <div class="presets">
-        <button onclick="preset('clean')">Clean payment</button>
-        <button onclick="preset('smurf')">Smurfing (MERCH-8812)</button>
-        <button onclick="preset('burst')">Burst 4× rapid</button>
-        <button onclick="preset('sim-swap')">SIM swap</button>
+        <button onclick="preset('clean')">✔ Clean pass</button>
+        <button onclick="preset('otp-interlock')">🔐 OTP interlock</button>
+        <button onclick="preset('device-block')">📱 Device block</button>
+        <button onclick="preset('sim-swap')">📡 SIM swap</button>
       </div>
     </div>
     <div id="log"></div>
@@ -184,14 +184,14 @@
     </div>
     <div id="thresholdLegend" class="hidden"></div>
     <div id="decisionWhy"></div>
-    <button id="sendOtpBtn" class="hidden" onclick="sendOtpDemo()">Send OTP anyway (demo the interlock)</button>
+    <button id="sendOtpBtn" class="hidden" onclick="sendOtpDemo()">📧 Send OTP (demo the interlock email)</button>
 
     <div id="otpPanel" class="hidden">
       <div class="otp-note" id="otpNote"></div>
       <div class="otp-inputs">
-        <select id="otpChannel" class="hidden" style="flex:0 1 140px;min-width:120px">
-          <option value="email">Email code</option>
-          <option value="sms">SMS code</option>
+        <select id="otpChannel" style="flex:0 1 140px;min-width:120px">
+          <option value="email">📧 Email code</option>
+          <option value="sms">📱 SMS code</option>
         </select>
         <input id="otpCode" inputmode="numeric" maxlength="6" placeholder="······" autocomplete="one-time-code">
         <button onclick="verifyOtp()" id="otpVerifyBtn">Verify code</button>
@@ -240,8 +240,11 @@ async function health(){
     HEALTH = h;
     for(const k of ['api','postgres','redis'])
       $('chip-'+k).className = 'chip '+(h[k]==='ok'?'ok':'down');
-    for(const k of ['email','sms'])   // notification channels: ok / off
-      $('chip-'+k).className = 'chip '+(h[k]==='ok'?'ok':'');
+    for(const k of ['email','sms']) {  // notification channels: ok / off
+      const el = $('chip-'+k);
+      el.className = 'chip '+(h[k]==='ok'?'ok':'');
+      el.title = h[k]==='ok' ? k+' configured and ready' : k+' DISABLED — set in .env to enable';
+    }
   }catch(_){
     for(const k of ['api','postgres','redis']) $('chip-'+k).className='chip down';
   }
@@ -295,20 +298,30 @@ async function score(){
 
 async function preset(kind){
   $('simswap').checked = false;
-  if(kind==='clean'){ $('cp').value='MERCH-5411'; $('amt').value=1500; $('tt').value='KHALTI_QR'; return score(); }
-  if(kind==='smurf'){ $('cp').value='MERCH-8812'; $('amt').value=9800; $('tt').value='ESEWA_P2P'; return score(); }
-  if(kind==='sim-swap'){
-    $('cp').value='ACC-0000199'; $('amt').value=9999; $('tt').value='ESEWA_P2P';
-    $('simswap').checked = true;
+  $('otpPanel').classList.add('hidden');
+  $('sendOtpBtn').classList.add('hidden');
+  if(kind==='clean'){ $('cp').value='MERCH-5411'; $('amt').value=1500; $('tt').value='KHALTI_QR'; $('dev').value='DEV-7D64A1'; $('email').value=localStorage.getItem('fg_email')||'demo@example.com'; $('phone').value=localStorage.getItem('fg_phone')||'9819124921'; return score(); }
+  if(kind==='otp-interlock'){
+    $('cp').value='MERCH-8812'; $('amt').value=49900; $('tt').value='ESEWA_P2P';
+    $('dev').value='DEV-41E4A0'; // VPN + 5 accounts + en_US -> moderate risk → OTP_ONLY
+    $('email').value=localStorage.getItem('fg_email')||'demo@example.com';
+    $('phone').value=localStorage.getItem('fg_phone')||'9819124921';
     return score();
   }
-  // burst: 4 rapid transactions from the same account
-  $('cp').value='ACC-0000199'; $('amt').value=9999; $('tt').value='ESEWA_P2P';
-  for(let i=0;i<4;i++){
-    const txn = buildTxn();
-    const v = await api('/score', txn);
-    LAST_TXN = txn; render(v, txn);
-    await new Promise(r=>setTimeout(r,300));
+  if(kind==='device-block'){
+    $('cp').value='ACC-0000199'; $('amt').value=999999; $('tt').value='SWIFT_OUTWARD';
+    $('dev').value='DEV-565127'; // rooted + VPN + 4 accounts + en_US + Tor -> very high risk → BLOCK
+    $('email').value=localStorage.getItem('fg_email')||'demo@example.com';
+    $('phone').value=localStorage.getItem('fg_phone')||'9819124921';
+    return score();
+  }
+  if(kind==='sim-swap'){
+    $('cp').value='ACC-0000199'; $('amt').value=9999; $('tt').value='ESEWA_P2P';
+    $('dev').value='DEV-7F3A21';
+    $('email').value=localStorage.getItem('fg_email')||'demo@example.com';
+    $('phone').value=localStorage.getItem('fg_phone')||'9819124921';
+    $('simswap').checked = true;
+    return score();
   }
 }
 
@@ -322,15 +335,38 @@ function showOtpPanel(v, txn){
   const needsOtp = (v.decision==='OTP_ONLY' || v.decision==='BLOCK' || txn.sim_swap_suspected);
   const canDemo = !needsOtp && txn.email && !txn.sim_swap_suspected;
   $('sendOtpBtn').classList.toggle('hidden', !canDemo);
+
+  // Show SMS status in health chips
+  const smsChip = $('chip-sms');
+  if(HEALTH.sms==='off'){
+    smsChip.title = 'SMS disabled in .env (SMS_ENABLED=false)';
+  } else if(HEALTH.sms==='ok'){
+    smsChip.title = 'SMS enabled — codes go to your phone';
+  }
+
   if(!needsOtp || !txn.email){ p.classList.add('hidden'); return; }
   p.classList.remove('hidden');
+
+  // Hide channel selector — same code works for both channels
+  $('otpChannel').classList.add('hidden');
+
   const smsOn = txn.phone && HEALTH.sms==='ok';
-  const smsState = txn.phone ? (smsOn ? ' + a DIFFERENT code by SMS to your verified number' : ', SMS disabled') : '';
+  const via = smsOn ? 'email + SMS' : 'email';
+  const smsNote = txn.phone
+    ? (smsOn
+      ? ''  // both channels: same code text below covers it
+      : ' — <span style="color:var(--block)">SMS disabled</span> (set SMS_ENABLED=true + Twilio credentials in .env)')
+    : ' — no phone provided, email only';
+  const locked = v.decision==='BLOCK'
+    ? ' <b style="color:var(--block)">Transaction DENIED</b> — must verify identity via OTP to release.'
+    : ' <b style="color:var(--otp)">Identity check required</b> — verify with OTP to complete.';
+
   $('otpNote').innerHTML = txn.sim_swap_suspected
     ? `<b>SIM swap suspected</b> — alert + email code sent to <b>${txn.email}</b>`+
-      (smsOn ? `, and a <b>canary code</b> by SMS to the suspect SIM: entering the SMS code proves the submitter holds the swapped SIM (attacker evidence). ` : `. `)+
+      (smsOn ? `, and a <b>different canary code</b> by SMS to the suspect SIM: entering the SMS code proves the submitter holds the swapped SIM (attacker evidence). ` : `. `)+
       `Either way the case <b>escalates to analyst review</b> — no code auto-releases a SIM-swap.`
-    : `OTP dispatched to <b>${txn.email}</b>${smsState}. Each channel has its own code — pick the channel you're verifying. <b>First time? Check your Spam folder.</b>`;
+    : `OTP dispatched to <b>${txn.email}</b>${smsNote}.<br>${locked} `+
+      `Same code goes to both email and SMS — enter it once. <b>First time? Check your Spam folder.</b>`;
   pollDelivery(txn.txn_id);
 }
 
@@ -344,10 +380,13 @@ function pollDelivery(txnId, attempt=0){
       const s = await api('/otp/status/'+txnId);
       const el = $('otpDelivery');
       if(s.dispatching){ el.innerHTML = '⏳ sending…'; return pollDelivery(txnId, attempt+1); }
-      if(!s.active){ el.innerHTML = '<span style="color:var(--block)">✘ delivery failed — challenge revoked (check docker compose logs api)</span>'; return; }
-      el.innerHTML = '✔ delivered via <b>'+s.channels_sent.join(' + ')+'</b> · expires in '+
-        Math.round(s.ttl_seconds/60)+' min';
-      $('otpChannel').classList.toggle('hidden', s.channels_sent.length < 2);
+      if(!s.active){ el.innerHTML = '<span style="color:var(--block)">✘ delivery failed — challenge revoked (check docker compose logs api). SMS disabled or email misconfigured.</span>'; return; }
+      const smsOn = s.channels_sent.includes('sms');
+      el.innerHTML = '✔ delivered via <b>'+s.channels_sent.join(' + ')+'</b>'+
+        (smsOn ? '' : ' <span style="color:var(--dim)">(SMS not configured — set SMS_ENABLED=true in .env)</span>')+
+        (s.same_code ? ' · same code for both — enter once' : '')+
+        ' · expires in '+Math.round(s.ttl_seconds/60)+' min';
+      $('otpChannel').classList.toggle('hidden', s.same_code || s.channels_sent.length < 2);
     }catch(_){ /* transient */ pollDelivery(txnId, attempt+1); }
   }, attempt===0 ? 800 : 1500);
 }
@@ -363,15 +402,17 @@ async function sendOtpDemo(){
       $('sendOtpBtn').classList.add('hidden');
       $('otpPanel').classList.remove('hidden');
       $('otpResult').className=''; $('otpResult').textContent=''; $('otpCode').value='';
-      const smsState = (d.channels||[]).includes('sms') ? ' + SMS to your verified number' : '';
-      $('otpNote').innerHTML = `OTP dispatched to <b>${LAST_TXN.email}</b>${smsState}. `+
-        `Enter the 6-digit code to release the transaction. <b>First time? Check your Spam folder.</b>`;
+      $('otpChannel').classList.add('hidden');
+      const smsOn = (d.channels||[]).includes('sms');
+      const smsNote = smsOn ? ', and the <b>same code</b> by SMS to your phone' : ' — <span style="color:var(--block)">SMS disabled</span> (set SMS_ENABLED=true in .env)';
+      $('otpNote').innerHTML = `OTP dispatched to <b>${LAST_TXN.email}</b>${smsNote}. `+
+        `Same code works for both — enter the 6-digit code to release. <b>First time? Check your Spam folder.</b>`;
       pollDelivery(LAST_TXN.txn_id);
     }else{
       log('OTP not queued — check EMAIL_* settings in .env');
     }
   }catch(e){ log('OTP send error: '+e.message); }
-  finally{ btn.disabled = false; btn.textContent = 'Send OTP anyway (demo the interlock)'; }
+  finally{ btn.disabled = false; btn.textContent = '📧 Send OTP (demo the interlock email)'; }
 }
 
 async function verifyOtp(){
@@ -383,12 +424,13 @@ async function verifyOtp(){
     const r = $('otpResult');
     r.className = d.final_decision;
     const msgs = {
-      ALLOWED:  '✔ All channels verified — transaction RELEASED (codes burned, one-time use).',
-      PENDING:  d.verified ? ('✔ '+ch+' verified; still awaiting: '+(d.awaiting||[]).join(', ')+' (enter its own code)')
+      ALLOWED:  '✔ Code accepted — transaction RELEASED (all channels verified, codes burned, one-time use).',
+      PENDING:  d.verified ? ('✔ Code accepted; still awaiting: '+(d.awaiting||[]).join(', ')+' (enter its own code)')
                 : d.reason==='CHANNEL_NOT_DISPATCHED'
                 ? ('✘ No '+ch+' challenge active — delivered channels: '+(d.channels_sent||[]).join(', '))
-                : ('✘ Wrong code for '+ch+' — '+(d.attempts_remaining??'?')+' attempt(s) remaining.'),
-      BLOCKED:  '✘ No active challenge (expired or already used). Resend to retry.',
+                : ('✘ Wrong code — '+(d.attempts_remaining??'?')+' attempt(s) remaining.'),
+      BLOCKED:  '✘ No active challenge (expired, already used, or delivery failed). '+
+                 'Check your email Spam folder. If using SMS, ensure SMS_ENABLED=true in .env. Resend to retry.',
       ESCALATED: d.reason==='SIM_SWAP_CANARY_TRIPPED'
                  ? '🚨 SMS CANARY TRIPPED — this code only existed on the swapped SIM. Submitter is holding the attacker\'s SIM; case escalated with evidence.'
                  : d.reason==='SIM_SWAP_REVIEW'
@@ -452,8 +494,8 @@ function render(v, txn){
       : v.decision==='ALLOW'
       ? `Score ${p100}% is below the ${(tOtp*100).toFixed(1)}% OTP threshold → allowed without challenge.`
       : v.decision==='OTP_ONLY'
-      ? `Score ${p100}% crossed the ${(tOtp*100).toFixed(1)}% OTP threshold → customer must prove identity via OTP.`
-      : `Score ${p100}% crossed the ${(tBlk*100).toFixed(1)}% BLOCK threshold → transaction denied, OTP challenge emailed.`;
+      ? `Score ${p100}% crossed the ${(tOtp*100).toFixed(1)}% OTP threshold → customer MUST verify identity via OTP (see panel below).`
+      : `Score ${p100}% crossed the ${(tBlk*100).toFixed(1)}% BLOCK threshold → transaction BLOCKED; OTP verification REQUIRED to release (see panel below).`;
   }
 
   // synthesis weights (dynamic per txn_type — bonus criterion)
@@ -525,9 +567,9 @@ function render(v, txn){
   showOtpPanel(v, txn);
 
   if(txn.sim_swap_suspected) log('SIM swap — SMS suppressed, alert + OTP emailed, case ESCALATED');
-  else if(v.decision==='OTP_ONLY') log('OTP_ONLY — code emailed (primary channel); verify to release');
-  else if(v.decision==='BLOCK') log('BLOCK — transaction denied; OTP challenge emailed');
-  else log('ALLOW — transaction approved');
+  else if(v.decision==='OTP_ONLY') log('OTP_ONLY — OTP REQUIRED: verify code below to complete transaction');
+  else if(v.decision==='BLOCK') log('BLOCK — transaction DENIED: verify OTP below to release');
+  else log('ALLOW — transaction approved (no OTP needed)');
 }
 
 /* Enter key: login when logged out, score when logged in (unless typing OTP) */

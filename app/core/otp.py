@@ -64,14 +64,14 @@ _dispatch_tasks: dict[str, asyncio.Task] = {}
 
 async def send_otp(txn_id: str, phone: str, email: str,
                    sim_swap: bool = False) -> dict:
-    """Generate + store per-channel OTP codes and return immediately;
+    """Generate + store OTP codes and return immediately;
     dispatch runs in the background (SMTP submission alone is ~2s — never
     worth blocking the caller). "channels" in the response = queued.
 
-    Each channel gets a DISTINCT code, so a code stolen from one channel
-    cannot verify the other. On SIM swap the SMS still goes out — as a
-    canary to the suspect SIM (see verify_otp: entering the SMS code on a
-    SIM-swap challenge is evidence of attacker control, not a release)."""
+    Normal flow: SAME code goes to both email and SMS — enter it once to
+    verify both channels, no need to choose which to verify.
+    On SIM swap: DISTINCT codes per channel — the SMS code acts as a
+    canary (see verify_otp)."""
     channels = []
     if email and email_configured():
         channels.append("email")
@@ -85,7 +85,12 @@ async def send_otp(txn_id: str, phone: str, email: str,
                 "queued": False, "stored": False, "ttl_seconds": 0}
 
     r = get_redis()
-    codes = {c: _gen_otp() for c in channels}
+    # Normal: same code for both channels. SIM swap: distinct codes.
+    code = _gen_otp()
+    if sim_swap:
+        codes = {c: _gen_otp() for c in channels}
+    else:
+        codes = {c: code for c in channels}
     key = f"otp:{txn_id}"
     pipe = r.pipeline()
     pipe.set(key, json.dumps({
@@ -94,6 +99,7 @@ async def send_otp(txn_id: str, phone: str, email: str,
         "sent": channels,                    # reconciled after dispatch
         "verified": {c: False for c in channels},
         "sim_swap": sim_swap,
+        "same_code": not sim_swap,
     }))
     pipe.expire(key, OTP_TTL)
     await pipe.execute()
@@ -163,20 +169,23 @@ async def get_otp_status(txn_id: str) -> dict:
         "verified": data["verified"],
         "attempts_used": data["attempts"],
         "sim_swap": data.get("sim_swap", False),
+        "same_code": data.get("same_code", False),
         "ttl_seconds": max(int(ttl), 0),
     }
 
 
 async def verify_otp(txn_id: str, code: str, channel: str = "email") -> dict:
-    """Verify a submitted code for one channel. Codes are PER-CHANNEL: the
-    email code cannot verify the sms channel and vice versa.
+    """Verify a submitted code.
+
+    Normal flow (same_code): the SAME code was sent to both email and SMS.
+    Entering it once verifies EVERY delivered channel — transaction released.
+    SIM swap (distinct codes): each channel has its own code; the SMS code
+    is a canary — entering it proves attacker holds the swapped SIM.
 
     final_decision: ALLOWED   — every delivered channel verified (key burned)
                     PENDING   — code accepted / wrong code, attempts remain
                     BLOCKED   — no active challenge (expired or never sent)
                     ESCALATED — brute-force attempts, or SIM-swap challenge
-                                (SIM-swap adds evidence: entering the SMS
-                                 canary code = attacker holds the SIM)
     """
     channel = CHANNEL_ALIASES.get(channel, channel)
     r = get_redis()
@@ -200,6 +209,7 @@ async def verify_otp(txn_id: str, code: str, channel: str = "email") -> dict:
         return {"verified": False, "reason": "EXCEEDED_ATTEMPTS",
                 "final_decision": "ESCALATED"}
 
+    # Check the code against the submitted channel
     if data["codes"].get(channel) != code:
         await r.set(key, json.dumps(data), keepttl=True)
         remaining = MAX_ATTEMPTS - data["attempts"]
@@ -207,7 +217,13 @@ async def verify_otp(txn_id: str, code: str, channel: str = "email") -> dict:
                 "attempts_remaining": remaining,
                 "final_decision": "PENDING"}
 
-    data["verified"][channel] = True
+    # Same-code mode: one code verifies ALL delivered channels
+    if data.get("same_code"):
+        for c in data["verified"]:
+            data["verified"][c] = True
+    else:
+        data["verified"][channel] = True
+
     awaiting = [c for c in data["sent"] if not data["verified"][c]]
 
     if data.get("sim_swap"):
